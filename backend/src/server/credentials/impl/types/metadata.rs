@@ -19,9 +19,9 @@ use crate::server::{
 
 use super::{
     CredentialType, CredentialTypeDiscriminants, OsFamily, ScriptSource, SecretValue,
-    default_docker_port, default_gnmi_port, default_proxmox_port, default_ssh_port,
-    default_ssh_timeout_seconds, default_unifi_port, default_unifi_site, default_wake_on_lan_port,
-    default_wake_on_lan_wait_seconds,
+    default_docker_port, default_gnmi_port, default_opn_sense_port, default_proxmox_port,
+    default_ssh_port, default_ssh_timeout_seconds, default_unifi_port, default_unifi_site,
+    default_wake_on_lan_port, default_wake_on_lan_wait_seconds,
 };
 
 /// Category grouping for credential types.
@@ -236,6 +236,15 @@ impl CredentialTypeDiscriminants {
                     value: SecretString::from(String::new()),
                 },
             },
+            Self::OpnSenseApiKey => CredentialType::OpnSenseApiKey {
+                port: default_opn_sense_port(),
+                api_key: SecretValue::Inline {
+                    value: SecretString::from(String::new()),
+                },
+                api_secret: SecretValue::Inline {
+                    value: SecretString::from(String::new()),
+                },
+            },
         }
     }
 
@@ -259,7 +268,8 @@ impl CredentialTypeDiscriminants {
             | Self::Libvirt
             | Self::WakeOnLan
             // The Proxmox VE API is documented (pve.proxmox.com/pve-docs/api-viewer).
-            | Self::ProxmoxApiToken => UpstreamSupport::Vendor,
+            | Self::ProxmoxApiToken
+            | Self::OpnSenseApiKey => UpstreamSupport::Vendor,
             // Both UniFi transports read `/proxy/network/api/s/<site>/stat/device`, the legacy
             // Network API, not Ubiquiti's documented Integration API (`.../integration/v1/...`,
             // added with v9 API keys). Undocumented regardless of which transport authenticates.
@@ -309,6 +319,7 @@ impl CredentialTypeDiscriminants {
             Self::Libvirt => "libvirt",
             Self::WakeOnLan => "Wake-on-LAN",
             Self::ProxmoxApiToken => "Proxmox VE API Token",
+            Self::OpnSenseApiKey => "OPNsense API Key",
         }
     }
 
@@ -346,6 +357,9 @@ impl CredentialTypeDiscriminants {
                 "Sends a magic packet over UDP. The daemon must be on the host's network segment, or the router must forward directed broadcasts or relay the packet."
             }
             Self::ProxmoxApiToken => "Connects to a node's API over HTTPS with an API token.",
+            Self::OpnSenseApiKey => {
+                "Connects to the firewall over HTTPS with an API key and secret."
+            }
         }
     }
 
@@ -366,6 +380,7 @@ impl CredentialTypeDiscriminants {
             Self::Libvirt => "virsh over SSH",
             Self::WakeOnLan => "Magic Packet",
             Self::ProxmoxApiToken => "API Token",
+            Self::OpnSenseApiKey => "API Key",
         }
     }
 
@@ -434,6 +449,7 @@ impl CredentialTypeDiscriminants {
             Self::ProxmoxApiToken => semver::Version::new(0, 17, 20),
             // libvirt ships after 0.19.5.
             Self::Libvirt => semver::Version::new(0, 19, 5),
+            Self::OpnSenseApiKey => semver::Version::new(0, 20, 0),
         }
     }
 
@@ -465,7 +481,7 @@ impl CredentialTypeDiscriminants {
             // New; validated against one single-node PVE 8.4 lab. Multi-node clusters and PVE 9
             // are covered by the API's documented shape, not yet by a live cluster.
             Self::ProxmoxApiToken => Stability::Beta,
-            Self::Libvirt => Stability::Beta,
+            Self::Libvirt | Self::OpnSenseApiKey => Stability::Beta,
         }
     }
 
@@ -490,7 +506,8 @@ impl CredentialTypeDiscriminants {
             | Self::SshScript
             | Self::Libvirt
             | Self::WakeOnLan
-            | Self::ProxmoxApiToken => None,
+            | Self::ProxmoxApiToken
+            | Self::OpnSenseApiKey => None,
             Self::InstantOnAccount => Some(Feature::InstantOnIntegration),
         }
     }
@@ -508,7 +525,8 @@ impl CredentialTypeDiscriminants {
             | Self::PodmanProxy
             | Self::UnifiApiKey
             | Self::UnifiLocalAdmin
-            | Self::ProxmoxApiToken => ReachDeclaration::OwnPortField { field: "port" },
+            | Self::ProxmoxApiToken
+            | Self::OpnSenseApiKey => ReachDeclaration::OwnPortField { field: "port" },
             Self::SshPassword | Self::SshKey => ReachDeclaration::LoginTransport { field: "port" },
             Self::SshScript | Self::Libvirt => ReachDeclaration::ThroughLogin,
             // A local socket, HPE's cloud portal, a broadcast packet. Wake-on-LAN's UDP port field
@@ -548,6 +566,7 @@ impl CredentialTypeDiscriminants {
             Self::WakeOnLan => W::WakeOnLan,
             Self::Libvirt => W::Libvirt,
             Self::ProxmoxApiToken => W::Proxmox,
+            Self::OpnSenseApiKey => W::OpnSense,
         }
     }
 
