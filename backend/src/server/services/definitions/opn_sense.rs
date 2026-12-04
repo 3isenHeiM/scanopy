@@ -4,7 +4,7 @@ use crate::server::services::definitions::{ServiceDefinitionFactory, create_serv
 use crate::server::services::r#impl::categories::ServiceCategory;
 use crate::server::services::r#impl::definitions::DeviceTypeImplication;
 use crate::server::services::r#impl::definitions::ServiceDefinition;
-use crate::server::services::r#impl::patterns::Pattern;
+use crate::server::services::r#impl::patterns::{ClientProbe, Pattern};
 use crate::server::shared::logos::Logo;
 
 #[derive(Default, Clone, Eq, PartialEq, Hash)]
@@ -25,17 +25,20 @@ impl ServiceDefinition for OpnSense {
     }
 
     fn discovery_pattern(&self) -> Pattern<'_> {
-        Pattern::AllOf(vec![
-            Pattern::AnyOf(vec![
-                Pattern::Endpoint(PortType::Http, "/", "opnsense", None),
-                Pattern::Endpoint(PortType::Https, "/", "opnsense", None),
-            ]),
-            Pattern::AnyOf(vec![
-                Pattern::Port(PortType::DnsTcp),
-                Pattern::Port(PortType::DnsUdp),
-                Pattern::Port(PortType::Ssh),
-                Pattern::Port(PortType::Ntp),
-                Pattern::Port(PortType::Dhcp),
+        Pattern::AnyOf(vec![
+            Pattern::ClientResponse(ClientProbe::OpnSense),
+            Pattern::AllOf(vec![
+                Pattern::AnyOf(vec![
+                    Pattern::Endpoint(PortType::Http, "/", "opnsense", None),
+                    Pattern::Endpoint(PortType::Https, "/", "opnsense", None),
+                ]),
+                Pattern::AnyOf(vec![
+                    Pattern::Port(PortType::DnsTcp),
+                    Pattern::Port(PortType::DnsUdp),
+                    Pattern::Port(PortType::Ssh),
+                    Pattern::Port(PortType::Ntp),
+                    Pattern::Port(PortType::Dhcp),
+                ]),
             ]),
         ])
     }

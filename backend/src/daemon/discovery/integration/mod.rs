@@ -18,6 +18,7 @@ pub mod gnmi;
 pub mod hypervisor;
 pub mod instant_on;
 pub mod libvirt;
+pub mod opn_sense;
 pub mod podman;
 pub mod proxmox;
 pub mod snmp;
@@ -536,6 +537,9 @@ impl IntegrationRegistry {
                 Box::new(wake_on_lan::WakeOnLanIntegration)
             }
             CredentialQueryPayloadDiscriminants::Proxmox => Box::new(proxmox::ProxmoxIntegration),
+            CredentialQueryPayloadDiscriminants::OpnSense => {
+                Box::new(opn_sense::OpnSenseIntegration)
+            }
             CredentialQueryPayloadDiscriminants::Libvirt => Box::new(libvirt::LibvirtIntegration),
             CredentialQueryPayloadDiscriminants::Unknown => return None,
         })

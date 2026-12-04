@@ -220,6 +220,8 @@ pub enum ClientProbe {
     InstantOn,
     /// The Proxmox VE API answered `/version` with the credential's API token.
     Proxmox,
+    /// OPNsense returned its interface inventory to the assigned API credential.
+    OpnSense,
     /// `virsh` answered over SSH with the libvirt connection the credential names.
     Libvirt,
     /// A well-formed MBAP frame came back with our transaction ID echoed. Says nothing about
@@ -367,7 +369,7 @@ impl ClientProbe {
             | Self::Proxmox
             | Self::Libvirt => M::Reported,
             // We chose the address and the transport correlated the answer.
-            Self::Snmp | Self::Gnmi => M::Queried,
+            Self::Snmp | Self::Gnmi | Self::OpnSense => M::Queried,
             // Same, over the device's own product protocol.
             Self::ModbusTcp | Self::EtherNetIp | Self::OpcUa => M::Native,
             // The presence probes: we chose the address and spoke the service's own protocol to
@@ -453,6 +455,7 @@ impl ClientProbe {
             | Self::UnifiController
             | Self::InstantOn
             | Self::Proxmox
+            | Self::OpnSense
             | Self::Libvirt
             | Self::SpotifyConnect => vec![],
             Self::ModbusTcp => vec![PortType::ModbusTcp],

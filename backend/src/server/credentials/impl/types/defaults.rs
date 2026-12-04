@@ -56,7 +56,8 @@ impl CredentialTypeDiscriminants {
             | Self::SshScript
             | Self::Libvirt
             | Self::WakeOnLan
-            | Self::ProxmoxApiToken => None,
+            | Self::ProxmoxApiToken
+            | Self::OpnSenseApiKey => None,
         }
     }
 }

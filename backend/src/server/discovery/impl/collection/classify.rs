@@ -129,6 +129,7 @@ impl ClientProbe {
             | Self::UnifiController
             | Self::InstantOn
             | Self::Proxmox
+            | Self::OpnSense
             | Self::Libvirt => C::Credentialed,
 
             // Industrial protocols report the device's identity as well as confirming the port.
