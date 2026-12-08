@@ -214,6 +214,7 @@ pub fn gateway_interfaces(
             if_type: Some(if_type::PROP_VIRTUAL),
             ip_address_id: Some(ip_address_id),
             native_vlan_id: Some(vlan_id),
+            lag_member_indexes: None,
             vlan_membership_source: UNIFI,
             interface_source: UNIFI,
             ..Default::default()

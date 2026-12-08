@@ -735,6 +735,7 @@ impl InterfaceInput {
                 fdb_macs: None,
                 native_vlan_id: None,
                 vlan_ids: None,
+                lag_member_indexes: None,
                 vlan_membership_source: AttributeSource::Unspecified,
                 interface_source: AttributeSource::Manual,
             },

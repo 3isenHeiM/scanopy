@@ -93,12 +93,44 @@ impl ViewBuilder for L2Builder {
         //     ports. Drawn from the local port, which is known, to the far device's container.
         let linked_host_pairs = EdgeBuilder::physical_link_host_pairs(ctx, &edges);
 
-        let neighbor_link_edges = EdgeBuilder::create_neighbor_link_edges(
+        let aggregate_peers = reciprocal_aggregates(ctx);
+        let mut paired_aggregates = HashSet::new();
+        for (local, remote) in aggregate_peers {
+            let Some(source) = ctx.get_interface_by_id(local) else { continue };
+            let Some(target) = ctx.get_interface_by_id(remote) else { continue };
+            let pair = if local < remote { (local, remote) } else { (remote, local) };
+            if !processed_pairs.insert(pair) {
+                continue;
+            }
+            paired_aggregates.insert(local);
+            paired_aggregates.insert(remote);
+            let labels = [source.display_name(), target.display_name()];
+            edges.push(Edge {
+                id: Uuid::new_v4(),
+                source: local,
+                target: remote,
+                edge_type: EdgeType::PhysicalLink {
+                    source_entity_id: local,
+                    target_entity_id: remote,
+                    protocol: crate::server::topology::types::edges::DiscoveryProtocol::LLDP,
+                },
+                label: Some(format!("{} ↔ {} (LAG)", labels[0], labels[1])),
+                endpoint_labels: Some(labels),
+                source_handle: EdgeHandle::Bottom,
+                target_handle: EdgeHandle::Top,
+                is_multi_hop: false,
+                view_config: EdgeViewConfig::default(),
+                relation_key: None,
+            });
+        }
+
+        let mut neighbor_link_edges = EdgeBuilder::create_neighbor_link_edges(
             ctx,
             |port| port.id,
             Self::container_id_for_host,
             &linked_host_pairs,
         );
+        neighbor_link_edges.retain(|edge| !paired_aggregates.contains(&edge.source));
 
         // 2. Determine qualifying hosts:
         //    - Hosts with any Interface that has LLDP/CDP neighbor data
@@ -333,6 +365,37 @@ impl ViewBuilder for L2Builder {
     }
 }
 
+/// A stack walk proves which ports form an aggregate. An LLDP chassis report from both ends
+/// supplies the peer only when each side has one unique aggregate facing the other.
+fn reciprocal_aggregates(ctx: &TopologyContext) -> Vec<(Uuid, Uuid)> {
+    use crate::server::topology::types::edges::DiscoveryProtocol;
+
+    let mut candidates: HashMap<(Uuid, Uuid), HashSet<Uuid>> = HashMap::new();
+    let mut peers: HashMap<Uuid, HashSet<Uuid>> = HashMap::new();
+    for row in ctx.get_interfaces_with_host_neighbor() {
+        let Neighbor::Host(peer) = row.neighbor else { continue };
+        let Some(port) = ctx.get_interface_by_id(row.interface_id) else { continue };
+        if port.base.host_id == peer
+            || port.base.lag_member_indexes.as_ref().is_none_or(Vec::is_empty)
+            || ctx.neighbor_row_protocol(row) != DiscoveryProtocol::LLDP
+        {
+            continue;
+        }
+        peers.entry(port.id).or_default().insert(peer);
+        candidates.entry((port.base.host_id, peer)).or_default().insert(port.id);
+    }
+    let mut pairs: Vec<_> = candidates.iter().filter_map(|(&(host, peer), local)| {
+        let remote = candidates.get(&(peer, host))?;
+        if host >= peer || local.len() != 1 || remote.len() != 1 {
+            return None;
+        }
+        let (local, remote) = (*local.iter().next()?, *remote.iter().next()?);
+        (peers[&local].len() == 1 && peers[&remote].len() == 1).then_some((local, remote))
+    }).collect();
+    pairs.sort_unstable();
+    pairs
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -422,6 +485,33 @@ mod tests {
             element_rules: vec![],
             element_sort: Default::default(),
         }
+    }
+
+    #[test]
+    fn aggregate_peers_require_unique_reciprocal_chassis_reports() {
+        let hosts = [make_host("switch-a"), make_host("switch-b")];
+        let mut a = make_if_entry(hosts[0].id, 10, if_type::IEEE8023AD_LAG);
+        let mut b = make_if_entry(hosts[1].id, 20, if_type::IEEE8023AD_LAG);
+        let mut other = make_if_entry(hosts[0].id, 30, if_type::IEEE8023AD_LAG);
+        for port in [&mut a, &mut b, &mut other] {
+            port.base.lag_member_indexes = Some(vec![1, 2]);
+        }
+        let candidates = [lldp_candidate(a.id), lldp_candidate(b.id), lldp_candidate(other.id)];
+        let neighbours = [
+            neighbor_row(a.id, Neighbor::Host(hosts[1].id)),
+            neighbor_row(b.id, Neighbor::Host(hosts[0].id)),
+            neighbor_row(other.id, Neighbor::Host(hosts[1].id)),
+        ];
+        let expected = if hosts[0].id < hosts[1].id { (a.id, b.id) } else { (b.id, a.id) };
+        let interfaces = [a, b, other];
+        let options = TopologyOptions::default();
+        let context = |count| TopologyContext::new(
+            &hosts, &[], &[], &[], &[], &[], &[], &interfaces, &[], &[], &options,
+            crate::server::topology::types::views::TopologyView::L2Physical,
+        ).with_neighbours(&neighbours[..count]).with_candidates(&candidates);
+        assert!(reciprocal_aggregates(&context(1)).is_empty());
+        assert_eq!(reciprocal_aggregates(&context(2)), vec![expected]);
+        assert!(reciprocal_aggregates(&context(3)).is_empty());
     }
 
     #[test]

@@ -36,10 +36,15 @@ pub(in super::super) async fn query_link_aggregations<T: SnmpWalkTransport>(
         }),
     )
     .await;
-    matches!(result, Ok(Ok(stop)) if stop.is_complete()).then_some(groups)
+    matches!(result, Ok(Ok(stop)) if stop.is_complete() && !stop.is_unsupported())
+        .then_some(groups)
 }
 
 impl LinkAggregations {
+    pub(in super::super) fn member_indexes(&self, aggregate: i32) -> Vec<i32> {
+        self.0.get(&aggregate).into_iter().flatten().copied().collect()
+    }
+
     /// Explicit aggregate VLANs take precedence. Infer missing ones only when every member agrees.
     pub(in super::super) fn infer_vlans(&self, memberships: &mut Vec<PortVlanMembership>) {
         let read = |index| {
