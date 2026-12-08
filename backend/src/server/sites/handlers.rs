@@ -142,6 +142,7 @@ pub fn create_router() -> OpenApiRouter<Arc<AppState>> {
     OpenApiRouter::new()
         .routes(routes!(get_all_sites, create_site))
         .routes(routes!(get_by_id_site, update_site, delete_site))
+        .routes(routes!(super::racks::get_rack_layout, super::racks::put_rack_layout))
         .routes(routes!(bulk_delete_sites))
         .routes(routes!(generated::export_csv))
         .routes(routes!(generated::get_field_values))

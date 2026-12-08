@@ -17,7 +17,7 @@
 	import type { EntityDiscriminants } from '#lib/api/entities.ts';
 	import { triggerUpgrade } from '#lib/features/billing/trigger-upgrade.ts';
 	import type { IconComponent } from '#lib/shared/utils/types.ts';
-	import { Bell, Menu, ChevronDown, History, Settings, Rocket, Search } from '@lucide/svelte';
+	import { Bell, Menu, ChevronDown, History, Settings, Rocket, Search, Server } from '@lucide/svelte';
 	import KbdKey from '#lib/shared/components/feedback/KbdKey.svelte';
 	import PaidCrown from '#lib/shared/components/PaidCrown.svelte';
 	import NavBadge from '#lib/shared/components/layout/NavBadge.svelte';
@@ -42,6 +42,7 @@
 
 	// Import tab components
 	import TopologyTab from '#lib/features/topology/components/TopologyTab.svelte';
+	import RackTab from '#lib/features/racks/RackTab.svelte';
 	import DiscoveryScheduledTab from '#lib/features/discovery/components/tabs/DiscoveryScheduledTab.svelte';
 	import DiscoveryHistoryTab from '#lib/features/discovery/components/tabs/DiscoveryHistoryTab.svelte';
 	import SitesTab from '#lib/features/sites/components/SitesTab.svelte';
@@ -377,6 +378,13 @@
 			component: SetupTab
 		},
 		...entitySections,
+		{
+			id: 'racks',
+			label: TAB_LABELS.racks,
+			icon: Server as IconComponent,
+			component: RackTab,
+			requires: 'Host'
+		},
 		{
 			id: 'issues',
 			label: TAB_LABELS['issues'],
