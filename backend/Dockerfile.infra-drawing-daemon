@@ -1,4 +1,4 @@
-FROM rust:1.90-bookworm AS build
+FROM docker.io/library/rust:1.90-bookworm AS build
 WORKDIR /app
 COPY backend/ ./
 RUN cargo build --locked --release --bin daemon
