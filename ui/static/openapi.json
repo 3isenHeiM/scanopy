@@ -51783,6 +51783,13 @@
             "type": "string",
             "format": "uuid"
           },
+          "management_host_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "unit": {
             "type": "integer",
             "format": "int32",
