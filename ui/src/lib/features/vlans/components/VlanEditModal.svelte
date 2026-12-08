@@ -13,6 +13,7 @@
 	import { entities } from '#lib/shared/stores/metadata.ts';
 	import { createEmptyVlanFormData } from '../queries';
 	import type { Vlan } from '../types/base';
+	import VlanDeviceMembership from './VlanDeviceMembership.svelte';
 	import type { ModalAction } from '#lib/shared/components/layout/modalActions.ts';
 	import {
 		common_tags,
@@ -218,6 +219,9 @@
 						/>
 					{/snippet}
 				</form.Field>
+				{#if isOpen && vlan}
+					{#key vlan.id}<VlanDeviceMembership {vlan} />{/key}
+				{/if}
 			</div>
 		</div>
 
