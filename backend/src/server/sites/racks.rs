@@ -35,6 +35,7 @@ struct RackDevice {
     host_id: Uuid,
     unit: u8,
     units: u8,
+    management_host_id: Option<Uuid>,
 }
 
 impl RackLayout {
@@ -44,6 +45,7 @@ impl RackLayout {
         }
         let mut racks = HashSet::new();
         let mut devices = HashSet::new();
+        let mut hosts = HashSet::new();
         for rack in &self.racks {
             if !racks.insert(rack.id)
                 || rack.name.trim().is_empty()
@@ -67,9 +69,18 @@ impl RackLayout {
                         "Each host needs one placement and rack units cannot overlap",
                     ));
                 }
+                hosts.insert(device.host_id);
+                if let Some(id) = device.management_host_id {
+                    if id == device.host_id {
+                        return Err(ApiError::bad_request(
+                            "Choose a separate host for the management controller",
+                        ));
+                    }
+                    hosts.insert(id);
+                }
             }
         }
-        Ok(devices)
+        Ok(hosts)
     }
 }
 
@@ -140,7 +151,7 @@ pub(super) async fn put_rack_layout(
     .await?;
     if count != hosts.len() as i64 {
         return Err(ApiError::bad_request(
-            "Remove placements for hosts that no longer belong to this site",
+            "Remove placements or management links for hosts that no longer belong to this site",
         ));
     }
     let next = if layout.revision == 0 {
@@ -185,14 +196,16 @@ mod tests {
                     host_id: Uuid::new_v4(),
                     unit: 11,
                     units: 2,
+                    management_host_id: Some(Uuid::new_v4()),
                 }],
             }],
         };
-        assert_eq!(layout.validate().unwrap().len(), 1);
+        assert_eq!(layout.validate().unwrap().len(), 2);
         layout.racks[0].devices.push(RackDevice {
             host_id: Uuid::new_v4(),
             unit: 12,
             units: 1,
+            management_host_id: None,
         });
         assert!(layout.validate().is_err());
         layout.racks[0].devices[1].unit = 10;
