@@ -106,9 +106,12 @@ From the Infra Drawing branch in the Scanopy checkout, build the server and daem
 docker compose -f docker-compose.yml -f docker-compose.infra-drawing.yml up -d --build
 ```
 
-For a local Podman install on a host without a Docker socket, build the images separately so a failure in either build stops the startup command.
+For a fresh local Podman install on a host without a Docker socket, export the settings below so Podman Compose 1.3 resolves them. Use the existing database password when starting an existing installation. Build the images separately so a failure in either build stops startup.
 
 ```bash
+export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-password}"
+export SCANOPY_LOG_LEVEL="${SCANOPY_LOG_LEVEL:-info}"
+export SCANOPY_PUBLIC_URL="${SCANOPY_PUBLIC_URL:-http://127.0.0.1:60072}"
 export SCANOPY_DOCKER_SOCKET=/dev/null
 export SCANOPY_SERVER_PORT_MAPPING=127.0.0.1:60072:60072
 podman-compose -f docker-compose.yml -f docker-compose.infra-drawing.yml -p infra-drawing-local build daemon &&
