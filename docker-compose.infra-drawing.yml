@@ -1,0 +1,13 @@
+services:
+  server:
+    image: infra-drawing-server:local
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+  daemon:
+    image: infra-drawing-daemon:local
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.infra-drawing-daemon
