@@ -2,7 +2,7 @@
 	import type { Edge } from '@xyflow/svelte';
 	import EntityDisplayWrapper from '#lib/shared/components/forms/selection/display/EntityDisplayWrapper.svelte';
 	import { HostDisplay } from '#lib/shared/components/forms/selection/display/HostDisplay.svelte';
-	import { proxmoxNetworkPath } from '#lib/features/hosts/host-virtualization.ts';
+	import { proxmoxNetworkPaths } from '#lib/features/hosts/host-virtualization.ts';
 	import { useTopology, selectedTopologyId } from '#lib/features/topology/context.ts';
 	import { inspectorEditState } from '../shared/inspector-scope';
 	import EdgeEnds from '../shared/EdgeEnds.svelte';
@@ -78,7 +78,14 @@
 						{#if network && (network.adapters.length || network.pci_passthrough.length)}
 							<ul class="space-y-1 px-2 py-1 text-xs text-secondary" aria-label="Guest network">
 								{#each network.adapters as adapter}
-									<li>{proxmoxNetworkPath(adapter)}</li>
+									{#each proxmoxNetworkPaths(adapter) as path}
+										<li class="flex flex-wrap items-center gap-1.5">
+											{#each path as step, index}
+												{#if index}<span aria-hidden="true">→</span>{/if}
+												<span class="rounded-sm border border-border px-1.5 py-0.5">{step}</span>
+											{/each}
+										</li>
+									{/each}
 								{/each}
 								{#each network.pci_passthrough as device (device)}
 									<li>PCI passthrough → {device}</li>

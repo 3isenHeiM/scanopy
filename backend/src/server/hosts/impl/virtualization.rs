@@ -279,6 +279,9 @@ pub struct ProxmoxNetworkAdapter {
     pub bridge: String,
     /// Whether the node's bridge has an uplink, when the node reported that bridge.
     pub uplinked: Option<bool>,
+    /// Configured interfaces after the bridge, one path per uplink or bond member.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uplink_paths: Vec<Vec<String>>,
     /// Access VLAN ID configured on this NIC.
     pub vlan: Option<u16>,
     /// VLAN IDs this NIC can carry as a trunk.

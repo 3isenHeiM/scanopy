@@ -169,4 +169,12 @@ pub struct NodeNetworkEntry {
     /// An OVS bridge's ports, space-separated.
     #[serde(default)]
     pub ovs_ports: Option<String>,
+    /// Member interfaces of a Linux or OVS bond.
+    #[serde(default, alias = "bond-slaves")]
+    pub bond_slaves: Option<String>,
+    #[serde(default)]
+    pub ovs_bonds: Option<String>,
+    /// The lower interface used by a VLAN subinterface.
+    #[serde(default, alias = "vlan-raw-device")]
+    pub vlan_raw_device: Option<String>,
 }
