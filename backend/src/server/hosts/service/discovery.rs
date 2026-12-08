@@ -326,6 +326,7 @@ impl HostService {
                 &interfaces,
                 host.base.chassis_id.as_ref().map(|c| c.value().0.as_str()),
                 ContainerGuest::of(&host),
+                host.proxmox_guest_key(),
             )
             .await?;
         // A report that reached a container at its bridge address from outside the runtime

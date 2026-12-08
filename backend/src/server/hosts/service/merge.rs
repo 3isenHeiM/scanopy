@@ -5,6 +5,31 @@ use crate::server::ip_addresses::r#impl::base::MacEvidence;
 
 use super::recreated_containers::{ContainerGuest, stored_container_host};
 
+fn stored_proxmox_guest(key: (Uuid, u32), hosts: &[Host]) -> Option<Uuid> {
+    hosts.iter()
+        .filter(|host| host.proxmox_guest_key() == Some(key))
+        .max_by_key(|host| (host.last_seen_at, host.id))
+        .map(|host| host.id)
+}
+
+#[cfg(test)]
+#[test]
+fn vmid_matches_only_with_the_same_hypervisor() {
+    use crate::server::hosts::r#impl::virtualization::HostVirtualizationDiscriminants;
+
+    let owner = Uuid::new_v4();
+    let other_owner = Uuid::new_v4();
+    let guest = |id| Host::new(HostBase {
+        virtualization_metadata: Some(HostVirtualizationDiscriminants::Proxmox.guest("guest", "100")),
+        virtualization_service_id: Some(id),
+        ..Default::default()
+    });
+    let hosts = [guest(owner), guest(other_owner)];
+    assert_eq!(stored_proxmox_guest((owner, 100), &hosts), Some(hosts[0].id));
+    assert_eq!(stored_proxmox_guest((other_owner, 100), &hosts), Some(hosts[1].id));
+    assert_eq!(stored_proxmox_guest((owner, 200), &hosts), None);
+}
+
 impl HostService {
     /// Find an existing host that matches based on IP-address data (subnet+IP or MAC address).
     ///
@@ -23,6 +48,7 @@ impl HostService {
         incoming_interfaces: &[Interface],
         incoming_chassis_id: Option<&str>,
         incoming_guest: Option<ContainerGuest<'_>>,
+        incoming_proxmox: Option<(Uuid, u32)>,
     ) -> Result<Option<HostMatch>> {
         // Every identity this payload offers, in the order the tiers below consult them. A MAC is
         // the last of the three and the only one that survives a device having no address at all,
@@ -34,6 +60,7 @@ impl HostService {
             && incoming_chassis_id.is_none()
             && incoming_macs.is_empty()
             && incoming_guest.is_none()
+            && incoming_proxmox.is_none()
         {
             return Ok(None);
         }
@@ -75,7 +102,12 @@ impl HostService {
         let by_container = incoming_guest
             .and_then(|guest| stored_container_host(guest, &all_hosts))
             .map(|id| (id, HostMatchedBy::ContainerIdentity));
-        let (matched_id, matched_by) = match by_container.or_else(|| {
+        let by_guest = by_container.or_else(|| {
+            let key = incoming_proxmox?;
+            let id = stored_proxmox_guest(key, &all_hosts)?;
+            Some((id, HostMatchedBy::ProxmoxGuest { vmid: key.1 }))
+        });
+        let (matched_id, matched_by) = match by_guest.or_else(|| {
             select_matching_host(incoming_ip_addresses, incoming_chassis_id, &candidates)
         }) {
             Some(found) => found,

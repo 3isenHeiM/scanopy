@@ -613,6 +613,15 @@ impl Display for Host {
 }
 
 impl Host {
+    /// The VMID is scoped to its recorded hypervisor rather than to the whole site.
+    pub(crate) fn proxmox_guest_key(&self) -> Option<(Uuid, u32)> {
+        let HostVirtualization::Proxmox(guest) = self.base.virtualization_metadata.as_ref()? else {
+            return None;
+        };
+        let vmid: u32 = guest.vm_id.as_deref()?.parse().ok()?;
+        (vmid > 0).then_some((self.base.virtualization_service_id?, vmid))
+    }
+
     /// Refuse a change to a host that is still unconfirmed. Until a person confirms, merges or
     /// dismisses it, those are the only things to do with it, so editing, deleting, rescanning or
     /// merging another host into it are turned away rather than half-settling it.

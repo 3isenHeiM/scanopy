@@ -191,7 +191,7 @@ pub(crate) fn identity_permits_minting(
     ip_addresses: &[crate::server::ip_addresses::r#impl::base::IPAddress],
     interfaces: &[crate::server::interfaces::r#impl::base::Interface],
 ) -> bool {
-    if !ip_addresses.is_empty() || host.base.chassis_id.is_some() {
+    if !ip_addresses.is_empty() || host.base.chassis_id.is_some() || host.proxmox_guest_key().is_some() {
         return true;
     }
     // A host the server mints from a switch's forwarding table carries a third party's MAC, which

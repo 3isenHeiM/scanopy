@@ -218,19 +218,15 @@ impl DiscoveryIntegration for ProxmoxIntegration {
 
         tracing::info!(created, "Proxmox VE guest sync complete");
         if !unidentifiable.is_empty() {
-            // No address and no NIC: nothing on the network to find, and nothing that would keep
-            // it one host from scan to scan. A log line rather than a scan warning, since the
-            // guest is configured that way on purpose.
             tracing::info!(
                 guests = %unidentifiable.join(", "),
-                "Proxmox VE guests with no network interface were not recorded"
+                "Proxmox VE guests without network identity or a recorded owner were skipped"
             );
         }
 
         // `/cluster/resources` lists every guest, stopped ones included. A node whose guests were
         // all recorded has them listed in full, so a stored guest of it that this run didn't
-        // report was removed. A guest with no NIC and no address was never stored, so leaving it
-        // out holds nothing back.
+        // report was removed. Addressless guests with a recorded owner are included by VMID.
         if let Some(credential_id) = ctx.credential_id {
             let integration = ctx.credential.into();
             for (name, host_id) in &node_hosts {
