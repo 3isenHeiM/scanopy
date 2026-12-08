@@ -8,7 +8,8 @@
 		ZoomIn,
 		ZoomOut,
 		Maximize,
-		Search
+		Search,
+		RotateCcw
 	} from '@lucide/svelte';
 	import {
 		topology_shortcutsTitle,
@@ -30,6 +31,7 @@
 	let {
 		editMode = false,
 		onToggleEditMode = null,
+		onResetLayout = null,
 		onOpenShortcuts = null,
 		onOpenSearch = null,
 		sidebarCollapsed = false,
@@ -44,6 +46,7 @@
 	}: {
 		editMode?: boolean;
 		onToggleEditMode?: (() => void) | null;
+		onResetLayout?: (() => void) | null;
 		onOpenShortcuts?: (() => void) | null;
 		onOpenSearch?: (() => void) | null;
 		sidebarCollapsed?: boolean;
@@ -73,6 +76,18 @@
 		>
 			{#snippet icon()}
 				<Pencil class="h-4 w-4" />
+			{/snippet}
+		</TopologySidebarButton>
+	{/if}
+	{#if onResetLayout}
+		<TopologySidebarButton
+			onclick={onResetLayout}
+			title="Restore the automatic arrangement for this view"
+			label="Reset layout"
+			collapsed={sidebarCollapsed}
+		>
+			{#snippet icon()}
+				<RotateCcw class="h-4 w-4" />
 			{/snippet}
 		</TopologySidebarButton>
 	{/if}

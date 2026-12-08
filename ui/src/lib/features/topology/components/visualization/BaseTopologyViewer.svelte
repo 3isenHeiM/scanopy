@@ -152,6 +152,7 @@
 	} from '../../pipeline/layout-store';
 	import type { LayoutResult } from '../../layout/engine';
 	import { preloadElk } from '../../layout/elk-layout';
+	import { applyCanvasPositions, readCanvasPositions } from '../../canvas-positions';
 	import { buildFlowNodes, sortFlowNodes, stripSizeSeed } from '../../pipeline/build-flow-nodes';
 	import { buildFlowEdges } from '../../pipeline/build-flow-edges';
 	import { cacheCollapsedSizes, reconcileMeasuredSizes } from '../../pipeline/post-render';
@@ -191,6 +192,8 @@
 		onOpenSearch = null,
 		editMode = false,
 		onToggleEditMode = null,
+		onResetLayout = null,
+		applyLocalPositions = false,
 		sidebarCollapsed = false
 	}: {
 		topology: RenderableTopology;
@@ -200,12 +203,14 @@
 		hideAttribution?: boolean;
 		showBranding?: boolean;
 		showMinimap?: boolean | undefined;
-		onNodeDragStop?: ((node: Node) => void) | null;
+		onNodeDragStop?: ((nodes: Node[]) => void) | null;
 		onReconnect?: ((edge: Edge, newConnection: Connection) => void) | null;
 		onOpenShortcuts?: (() => void) | null;
 		onOpenSearch?: (() => void) | null;
 		editMode?: boolean;
 		onToggleEditMode?: (() => void) | null;
+		onResetLayout?: (() => void) | null;
+		applyLocalPositions?: boolean;
 		sidebarCollapsed?: boolean;
 	} = $props();
 
@@ -1036,7 +1041,7 @@
 
 	// --- Main layout pipeline ---
 
-	async function loadTopologyData() {
+	async function loadTopologyData(forceAutomaticPositions = false) {
 		// Wait for containerElement to be available (bind:this fires after mount)
 		if (!containerElement) {
 			await tick();
@@ -1097,8 +1102,8 @@
 		// `forMeasurement` suppresses handle synthesis entirely: `buildMeasureNodes` pipes the result
 		// through `stripSizeSeed`, which deletes `handles` again, so synthesizing eight per node
 		// first was building 23,120 objects to throw all of them away.
-		const makeNodes = (useGraph: boolean, forMeasurement = false) =>
-			sortFlowNodes(
+		const makeNodes = (useGraph: boolean, forMeasurement = false) => {
+			const flowNodes = sortFlowNodes(
 				buildFlowNodes({
 					visibleNodes,
 					collapsed,
@@ -1113,6 +1118,10 @@
 					usedHandles: forMeasurement ? NO_HANDLES : runUsedHandles
 				})
 			);
+			return applyLocalPositions && !forMeasurement
+				? applyCanvasPositions(flowNodes, readCanvasPositions(prep.topologyId, prep.currentView))
+				: flowNodes;
+		};
 
 		// A layout kept from an earlier run with the same inputs replaces the measure pass and the
 		// layout engine — see `layout-store.ts`. `distrustedLayoutKeys` holds keys whose stored
@@ -1328,7 +1337,7 @@
 		// re-adopts every node and rebuilds its handle bounds from this data, so a rebuild during a
 		// preview would otherwise drop the preview edge until it was re-measured.
 		runUsedHandles = mergeEdgeHandles(realHandles, get(previewEdgeHandlesByNode));
-		const allNodes = makeNodes(needsLayout);
+		const allNodes = makeNodes(needsLayout || forceAutomaticPositions);
 		makeNodesDone();
 
 		// Publish the handles each node's edges name, before the nodes that reference them. Node
@@ -1743,13 +1752,18 @@
 	}
 
 	function handleNodeDragStop({
-		targetNode
+		targetNode,
+		nodes: moved
 	}: {
 		targetNode: Node | null;
 		nodes: Node[];
 		event: MouseEvent | TouchEvent;
 	}) {
-		if (onNodeDragStop && targetNode) onNodeDragStop(targetNode);
+		if (onNodeDragStop) onNodeDragStop(moved.length ? moved : targetNode ? [targetNode] : []);
+	}
+
+	export function refreshCanvasLayout() {
+		void loadTopologyData(true);
 	}
 
 	function handleReconnect(edge: Edge, newConnection: Connection) {
@@ -1912,7 +1926,7 @@
 		onedgepointerenter={handleEdgePointerEnter}
 		onedgepointerleave={handleEdgePointerLeave}
 		onnodedragstop={readonly ? undefined : handleNodeDragStop}
-		onreconnect={readonly ? undefined : handleReconnect}
+		onreconnect={readonly || !onReconnect ? undefined : handleReconnect}
 		onselectionchange={handleSelectionChange}
 		onmove={handleMove}
 		onmoveend={handleMoveEnd}
@@ -1923,7 +1937,7 @@
 		noPanClass="nopan"
 		snapGrid={[25, 25]}
 		nodesDraggable={!readonly}
-		nodesConnectable={!readonly}
+		nodesConnectable={!readonly && Boolean(onReconnect)}
 		elementsSelectable={true}
 		selectionOnDrag={true}
 		selectionKey="Shift"
@@ -1949,6 +1963,7 @@
 			<TopologySidebarControls
 				{editMode}
 				{onToggleEditMode}
+				{onResetLayout}
 				{onOpenShortcuts}
 				{onOpenSearch}
 				{sidebarCollapsed}
