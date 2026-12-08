@@ -515,7 +515,7 @@ impl DiscoveryIntegration for SnmpIntegration {
         // `noSuchObject` says nothing about neighbours, and treating it as authority erased the
         // rows the UniFi integration writes for these very switches — the only source of LLDP
         // they have — whenever the SNMP pass happened to land second.
-        let lldp_complete = lldp.complete;
+        let mut lldp_complete = lldp.complete;
         let lldp_reason = lldp.reason;
         let lldp_authoritative = lldp.complete && !lldp.unsupported;
         let lldp_discarded = lldp.discarded;
@@ -860,9 +860,26 @@ impl DiscoveryIntegration for SnmpIntegration {
                 snmp_version: Some(credential.version),
             })
             .await;
-        let vlan_membership_complete = port_vlan_membership.complete;
+        let mut vlan_membership_complete = port_vlan_membership.complete;
         let vlan_membership_reason = port_vlan_membership.reason;
-        let port_vlan_membership = port_vlan_membership.records;
+        let mut port_vlan_membership = port_vlan_membership.records;
+        if if_table.set_complete && if_table.attributes_complete {
+            match queries::query_link_aggregations(&mut session, ip, &snmp_if_entries).await {
+                Some(aggregations) => {
+                    if vlan_membership_complete {
+                        aggregations.infer_vlans(&mut port_vlan_membership);
+                    }
+                    if lldp_complete {
+                        aggregations.infer_neighbors(&mut lldp_neighbors);
+                    }
+                }
+                None => {
+                    // A partial stack walk must not clear previously inferred LAG data.
+                    vlan_membership_complete = false;
+                    lldp_complete = false;
+                }
+            }
+        }
         tracing::info!(
             ip = %ip,
             count = port_vlan_membership.len(),
