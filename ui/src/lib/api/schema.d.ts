@@ -16412,6 +16412,8 @@ export interface components {
             name: string;
             /** @description VLAN IDs this NIC can carry as a trunk. */
             trunks: number[];
+            /** @description Configured interfaces after the bridge, one path per uplink or bond member. */
+            uplink_paths?: string[][];
             /** @description Whether the node's bridge has an uplink, when the node reported that bridge. */
             uplinked?: boolean | null;
             /** @description Access VLAN ID configured on this NIC. */

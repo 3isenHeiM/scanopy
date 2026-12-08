@@ -61,10 +61,12 @@ pub fn guest_network(
             let Some(&bridge) = properties.get("bridge").filter(|name| !name.is_empty()) else {
                 continue;
             };
+            let bridge_config = bridges.iter().find(|entry| entry.iface == bridge);
             adapters.push(ProxmoxNetworkAdapter {
                 name: properties.get("name").copied().unwrap_or(key).to_owned(),
                 bridge: bridge.to_owned(),
-                uplinked: bridges.iter().find(|entry| entry.iface == bridge).map(|entry| entry.uplinked),
+                uplinked: bridge_config.map(|entry| entry.uplinked),
+                uplink_paths: bridge_config.map_or_else(Vec::new, |entry| entry.uplink_paths.clone()),
                 vlan: properties.get("tag").and_then(|value| vlan(value)),
                 trunks: properties.get("trunks").into_iter().flat_map(|value| value.split(';'))
                     .filter_map(vlan).collect::<BTreeSet<_>>().into_iter().collect(),
@@ -515,9 +517,11 @@ mod tests {
         })).unwrap();
         let result = guest_network(&config, &[super::super::HypervisorBridge {
             iface: "vmbr0".into(), uplinked: true, addressed: true,
+            uplink_paths: vec![vec!["bond0".into(), "eno1".into()]],
         }]);
         assert_eq!(result.adapters[0].bridge, "vmbr0");
         assert_eq!(result.adapters[0].uplinked, Some(true));
+        assert_eq!(result.adapters[0].uplink_paths, [["bond0", "eno1"]]);
         assert_eq!(result.adapters[0].vlan, Some(10));
         assert_eq!(result.adapters[0].trunks, [20, 30]);
         assert_eq!(result.adapters[1].uplinked, None);

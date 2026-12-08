@@ -42797,6 +42797,16 @@
               "minimum": 0
             }
           },
+          "uplink_paths": {
+            "type": "array",
+            "description": "Configured interfaces after the bridge, one path per uplink or bond member.",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
           "uplinked": {
             "type": [
               "boolean",
