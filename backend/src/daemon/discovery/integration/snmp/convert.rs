@@ -115,6 +115,7 @@ pub(crate) fn convert_snmp_if_entry(
         neighbor_candidates,
         // Bridge FDB data
         fdb_macs: (!fdb_macs.is_empty()).then(|| FdbMacs::new(FdbMacsValue(fdb_macs), SNMP)),
+        lag_member_indexes: None,
         vlan_membership_source: SNMP,
         interface_source: SNMP,
         // VLAN data: resolved to entity UUIDs by caller via vlan_number_to_uuid mapping

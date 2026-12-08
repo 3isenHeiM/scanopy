@@ -515,7 +515,7 @@ impl DiscoveryIntegration for SnmpIntegration {
         // `noSuchObject` says nothing about neighbours, and treating it as authority erased the
         // rows the UniFi integration writes for these very switches — the only source of LLDP
         // they have — whenever the SNMP pass happened to land second.
-        let mut lldp_complete = lldp.complete;
+        let lldp_complete = lldp.complete;
         let lldp_reason = lldp.reason;
         let lldp_authoritative = lldp.complete && !lldp.unsupported;
         let lldp_discarded = lldp.discarded;
@@ -860,26 +860,23 @@ impl DiscoveryIntegration for SnmpIntegration {
                 snmp_version: Some(credential.version),
             })
             .await;
-        let mut vlan_membership_complete = port_vlan_membership.complete;
+        let vlan_membership_complete = port_vlan_membership.complete;
         let vlan_membership_reason = port_vlan_membership.reason;
         let mut port_vlan_membership = port_vlan_membership.records;
-        if if_table.set_complete && if_table.attributes_complete {
-            match queries::query_link_aggregations(&mut session, ip, &snmp_if_entries).await {
-                Some(aggregations) => {
-                    if vlan_membership_complete {
-                        aggregations.infer_vlans(&mut port_vlan_membership);
-                    }
-                    if lldp_complete {
-                        aggregations.infer_neighbors(&mut lldp_neighbors);
-                    }
+        let link_aggregations = if if_table.set_complete && if_table.attributes_complete {
+            let groups = queries::query_link_aggregations(&mut session, ip, &snmp_if_entries).await;
+            if let Some(groups) = &groups {
+                if vlan_membership_complete {
+                    groups.infer_vlans(&mut port_vlan_membership);
                 }
-                None => {
-                    // A partial stack walk must not clear previously inferred LAG data.
-                    vlan_membership_complete = false;
-                    lldp_complete = false;
+                if lldp_complete {
+                    groups.infer_neighbors(&mut lldp_neighbors);
                 }
             }
-        }
+            groups
+        } else {
+            None
+        };
         tracing::info!(
             ip = %ip,
             count = port_vlan_membership.len(),
@@ -999,7 +996,7 @@ impl DiscoveryIntegration for SnmpIntegration {
             snmp_if_entries
                 .iter()
                 .map(|entry| {
-                    convert_snmp_if_entry(
+                    let mut iface = convert_snmp_if_entry(
                         entry,
                         site_id,
                         &lldp_neighbors,
@@ -1008,7 +1005,13 @@ impl DiscoveryIntegration for SnmpIntegration {
                         &port_vlan_membership,
                         &vlan_number_to_uuid,
                         &ip_configured_if_indexes,
-                    )
+                    );
+                    if entry.if_type == Some(crate::server::interfaces::r#impl::base::if_type::IEEE8023AD_LAG)
+                    {
+                        iface.base.lag_member_indexes = link_aggregations.as_ref()
+                            .map(|groups| groups.member_indexes(entry.if_index));
+                    }
+                    iface
                 })
                 .collect(),
             // Whether this is a complete, authoritative ifTable. The server only prunes

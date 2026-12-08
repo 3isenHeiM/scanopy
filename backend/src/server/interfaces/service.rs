@@ -201,7 +201,7 @@ impl InterfaceService {
         &self,
         entry: Interface,
         claimed: &HashSet<Uuid>,
-        collected: InterfaceDataComplete,
+        mut collected: InterfaceDataComplete,
         authentication: AuthenticatedEntity,
     ) -> Result<Interface> {
         let mut entry = entry;
@@ -218,6 +218,15 @@ impl InterfaceService {
             let mut updated = entry;
             updated.id = existing_entry.id;
             updated.preserve_immutable_fields(&existing_entry);
+            if existing_entry.base.lag_member_indexes.is_some()
+                && updated.base.if_type == Some(super::r#impl::base::if_type::IEEE8023AD_LAG)
+                && updated.base.lag_member_indexes.is_none()
+            {
+                // The aggregate's peer and VLANs may have been derived from its member ports.
+                collected.lldp &= submitted_candidates.iter().any(|candidate| candidate.has_lldp_data());
+                collected.vlan_membership &=
+                    updated.base.native_vlan_id.is_some() || updated.base.vlan_ids.is_some();
+            }
             updated.preserve_uncollected_data(&existing_entry, collected);
             self.update(
                 &mut updated,
