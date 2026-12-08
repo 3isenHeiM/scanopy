@@ -7,9 +7,10 @@
 	import { useCan } from '#lib/features/auth/access.ts';
 	import { hostDisplayName } from '#lib/features/hosts/host-display-name.ts';
 	import { useHostSummariesQuery } from '#lib/features/hosts/queries.ts';
-	import type { Host, HostWithAddresses } from '#lib/features/hosts/types/base.ts';
+	import type { HostWithAddresses } from '#lib/features/hosts/types/base.ts';
 	import { useSitesQuery } from '#lib/features/sites/queries.ts';
 	import { navigateToEntity } from '#lib/shared/stores/modal-registry.ts';
+	import { devicePlacement, rackProfile, rackProfiles, recommendRackProfile } from './device-library';
 
 	type RackLayout = components['schemas']['RackLayout'];
 	type Rack = components['schemas']['Rack'];
@@ -43,19 +44,22 @@
 	let editingSiteId = $state('');
 	let racks = $derived(draft?.racks ?? layout.data?.racks ?? []);
 	let placed = $derived(new Set(racks.flatMap((rack) => rack.devices.map((device) => device.host_id))));
-	let candidates = $derived(
+	let unplaced = $derived(
 		[...byId.values()].filter(
-			(host) =>
-				!host.virtualization_metadata &&
-				!host.virtualization_parent_host_id &&
-				host.device_type !== 'LightsOutManagement' &&
-				!placed.has(host.id)
+			(host) => host.device_type !== 'LightsOutManagement' && !placed.has(host.id)
 		)
 	);
+	let showVirtualHints = $state(false);
+	let virtualHints = $derived(unplaced.filter((host) => devicePlacement(host) === 'virtual-hint'));
+	let candidates = $derived([
+		...unplaced.filter((host) => devicePlacement(host) === 'physical-candidate'),
+		...(showVirtualHints ? virtualHints : [])
+	]);
 	let controllers = $derived(
 		[...byId.values()].filter((host) => host.device_type === 'LightsOutManagement')
 	);
 	let hostSelection = $state<Record<string, string>>({});
+	let profileSelection = $state<Record<string, string>>({});
 	let error = $state('');
 	let switchName = $state('');
 	let switchPorts = $state<number | undefined>(8);
@@ -92,25 +96,15 @@
 		}
 	}));
 
-	const library = [
-		{ label: 'Network switch', units: 1, types: ['Switch', 'Router', 'Firewall'] },
-		{ label: 'Rack server', units: 2, types: ['Server', 'Hypervisor'] },
-		{ label: 'Rack shelf', units: 1, types: [] }
-	];
-
-	function suggestion(host: Host | undefined) {
-		return library.find((entry) => host && entry.types.includes(host.device_type)) ?? library[2];
+	function inventoryLabel(host: HostWithAddresses): string {
+		return [hostDisplayName(host), host.model, devicePlacement(host) === 'virtual-hint' && 'Possible VM']
+			.filter(Boolean).join(' · ');
 	}
 
-	function inventoryLabel(host: HostWithAddresses): string {
-		const profile = suggestion(host);
-		const virtualMac = host.ip_addresses.some(({ mac_address }) =>
-			/^(000569|000c29|001c14|005056|bc2411)/i.test(mac_address?.replace(/[:-]/g, '') ?? '')
-		);
-		const hardware = host.model ?? profile.label;
-		return [hostDisplayName(host), `${hardware} (${profile.units} U)`, virtualMac && 'Possible VM']
-			.filter(Boolean)
-			.join(' · ');
+	function selectHost(rackId: string, hostId: string) {
+		hostSelection[rackId] = hostId;
+		const host = byId.get(hostId);
+		profileSelection[rackId] = host ? recommendRackProfile(host).id : '';
 	}
 
 	function nameOf(hostId: string): string {
@@ -142,7 +136,8 @@
 		const hostId = hostSelection[rack.id];
 		const host = candidates.find(({ id }) => id === hostId);
 		if (!host) return;
-		const { units } = suggestion(host);
+		const profile = rackProfile(profileSelection[rack.id]) ?? recommendRackProfile(host);
+		const { units } = profile;
 		const occupied = new Set(
 			rack.devices.flatMap((device) =>
 				Array.from({ length: device.units }, (_, offset) => device.unit + offset)
@@ -150,8 +145,8 @@
 		);
 		for (let unit = 1; unit + units - 1 <= rack.units; unit++) {
 			if (Array.from({ length: units }, (_, offset) => occupied.has(unit + offset)).some(Boolean)) continue;
-			rack.devices.push({ host_id: host.id, unit, units, management_host_id: null });
-			hostSelection[rack.id] = '';
+			rack.devices.push({ host_id: host.id, unit, units, profile: profile.id, management_host_id: null });
+			selectHost(rack.id, '');
 			error = '';
 			return;
 		}
@@ -199,6 +194,8 @@
 				onchange={(event) => {
 					siteSelection = event.currentTarget.value;
 					hostSelection = {};
+					profileSelection = {};
+					showVirtualHints = false;
 					error = '';
 				}}
 			>
@@ -253,6 +250,12 @@
 					{/if}
 				</div>
 			{/if}
+			{#if draft && virtualHints.length}
+				<label class="flex items-center gap-2 text-sm text-secondary">
+					<input type="checkbox" bind:checked={showVirtualHints} />
+					Review {virtualHints.length} possible virtual devices
+				</label>
+			{/if}
 
 			{#if !racks.length}
 				<p class="text-sm text-secondary">No racks have been added to this site.</p>
@@ -276,13 +279,24 @@
 							<div class="mb-3 flex flex-wrap items-end gap-2">
 								<label class="grid gap-1 text-sm">
 									Inventory device
-									<select class="rack-input" bind:value={hostSelection[rack.id]}>
+									<select class="rack-input" value={hostSelection[rack.id] ?? ''}
+										onchange={(event) => selectHost(rack.id, event.currentTarget.value)}>
 										<option value="">Choose device</option>
 										{#each candidates as host (host.id)}
 											<option value={host.id}>{inventoryLabel(host)}</option>
 										{/each}
 									</select>
 								</label>
+								{#if hostSelection[rack.id]}
+									<label class="grid gap-1 text-sm">
+										Rack library profile
+										<select class="rack-input" bind:value={profileSelection[rack.id]}>
+											{#each rackProfiles as profile (profile.id)}
+												<option value={profile.id}>{profile.label} ({profile.units} U)</option>
+											{/each}
+										</select>
+									</label>
+								{/if}
 								<button class="rack-button" type="button" disabled={!hostSelection[rack.id]} onclick={() => place(rack)}>Place</button>
 							</div>
 						{:else}
@@ -302,6 +316,8 @@
 										<button class="truncate text-left hover:underline" type="button" disabled={!host} onclick={() => navigateToEntity('Host', device.host_id)}>{nameOf(device.host_id)}</button>
 										{#if host?.model}
 											<span class="truncate text-xs text-secondary">{host.model}</span>
+										{:else if rackProfile(device.profile)}
+											<span class="truncate text-xs text-secondary">{rackProfile(device.profile)?.label}</span>
 										{/if}
 										{#if device.management_host_id}
 											<button class="ml-auto shrink-0 text-xs hover:underline" type="button" disabled={!byId.has(device.management_host_id)} onclick={() => { if (device.management_host_id) navigateToEntity('Host', device.management_host_id); }}>Management</button>
@@ -323,6 +339,15 @@
 									<label class="grid gap-1 text-sm">
 										Height (U)
 										<input class="rack-input w-20" type="number" bind:value={device.units} min="1" max={rack.units} required />
+									</label>
+									<label class="grid gap-1 text-sm">
+										Rack library profile
+										<select class="rack-input" bind:value={device.profile}>
+											<option value={null}>Custom</option>
+											{#each rackProfiles as profile (profile.id)}
+												<option value={profile.id}>{profile.label} ({profile.units} U)</option>
+											{/each}
+										</select>
 									</label>
 									<label class="grid gap-1 text-sm">
 										Management controller

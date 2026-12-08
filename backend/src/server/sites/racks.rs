@@ -35,6 +35,9 @@ struct RackDevice {
     host_id: Uuid,
     unit: u8,
     units: u8,
+    /// The rack library profile an operator selected for this device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    profile: Option<String>,
     management_host_id: Option<Uuid>,
 }
 
@@ -58,6 +61,9 @@ impl RackLayout {
             }
             let mut occupied = HashSet::new();
             for device in &rack.devices {
+                if device.profile.as_ref().is_some_and(|profile| profile.len() > 64) {
+                    return Err(ApiError::bad_request("Rack profile identifiers are limited to 64 bytes"));
+                }
                 let end = u16::from(device.unit) + u16::from(device.units);
                 if device.unit == 0 || device.units == 0 || end > u16::from(rack.units) + 1 {
                     return Err(ApiError::bad_request("A device extends outside its rack"));
@@ -196,6 +202,7 @@ mod tests {
                     host_id: Uuid::new_v4(),
                     unit: 11,
                     units: 2,
+                    profile: None,
                     management_host_id: Some(Uuid::new_v4()),
                 }],
             }],
@@ -205,6 +212,7 @@ mod tests {
             host_id: Uuid::new_v4(),
             unit: 12,
             units: 1,
+            profile: None,
             management_host_id: None,
         });
         assert!(layout.validate().is_err());
