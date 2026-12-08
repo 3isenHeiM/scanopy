@@ -42739,6 +42739,30 @@
           }
         }
       },
+      "ProxmoxGuestNetwork": {
+        "type": "object",
+        "description": "A guest's configured virtual NICs and PCI passthrough. Missing network data means the config was unreadable.",
+        "required": [
+          "adapters",
+          "pci_passthrough"
+        ],
+        "properties": {
+          "adapters": {
+            "type": "array",
+            "description": "Virtual NICs and the bridges they attach to.",
+            "items": {
+              "$ref": "#/components/schemas/ProxmoxNetworkAdapter"
+            }
+          },
+          "pci_passthrough": {
+            "type": "array",
+            "description": "Passed-through PCI devices or resource mappings, keyed by their guest slot.",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "ProxmoxGuestType": {
         "type": "string",
         "description": "The two kinds of guest a Proxmox VE node runs. Both are hosts with their own addresses, so\nboth hang off the node's Proxmox VE service the same way.",
@@ -42746,6 +42770,50 @@
           "Qemu",
           "Lxc"
         ]
+      },
+      "ProxmoxNetworkAdapter": {
+        "type": "object",
+        "description": "A path from a guest NIC to its node's bridge and, when known, beyond it.",
+        "required": [
+          "name",
+          "bridge",
+          "trunks"
+        ],
+        "properties": {
+          "bridge": {
+            "type": "string",
+            "description": "Bridge or virtual network named in Proxmox."
+          },
+          "name": {
+            "type": "string",
+            "description": "Guest interface name, or the Proxmox config key when the name is unknown."
+          },
+          "trunks": {
+            "type": "array",
+            "description": "VLAN IDs this NIC can carry as a trunk.",
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          "uplinked": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the node's bridge has an uplink, when the node reported that bridge."
+          },
+          "vlan": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Access VLAN ID configured on this NIC.",
+            "minimum": 0
+          }
+        }
       },
       "ProxmoxVirtualization": {
         "type": "object",
@@ -42755,6 +42823,17 @@
               {
                 "$ref": "#/components/schemas/ProxmoxGuestType",
                 "description": "Whether the guest is a QEMU virtual machine or an LXC container. `None` when the guest was\nassigned by hand or recorded before the Proxmox integration reported it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "network": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProxmoxGuestNetwork",
+                "description": "Network attachments read from the guest configuration."
               },
               {
                 "type": "null"

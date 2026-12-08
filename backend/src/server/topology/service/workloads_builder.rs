@@ -793,6 +793,7 @@ mod tests {
                     vm_name: Some(name.to_string()),
                     vm_id: None,
                     guest_type: None,
+                    network: None,
                 })),
                 virtualization_service_id: Some(proxmox_service_id),
                 ..Default::default()

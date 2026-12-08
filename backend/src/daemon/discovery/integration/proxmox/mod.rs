@@ -41,7 +41,7 @@ use crate::server::credentials::r#impl::mapping::{
 };
 use crate::server::hosts::r#impl::attributes::{HostHostnameValue, HostOsValue};
 use crate::server::hosts::r#impl::virtualization::{
-    HostVirtualizationDiscriminants, ProxmoxGuestType,
+    HostVirtualization, HostVirtualizationDiscriminants, ProxmoxGuestType,
 };
 use crate::server::ports::r#impl::base::PortType;
 use crate::server::services::r#impl::patterns::ClientProbe;
@@ -321,8 +321,8 @@ async fn sync_guest(
     subnets: &[Subnet],
     site_id: Uuid,
 ) -> GuestOutcome {
-    let reading = read_guest(client, guest).await;
-    let Some(record) = mapping::guest_host(
+    let (reading, config) = read_guest(client, guest).await;
+    let Some(mut record) = mapping::guest_host(
         guest,
         &reading,
         owners.get(&guest.node).copied(),
@@ -331,6 +331,14 @@ async fn sync_guest(
     ) else {
         return GuestOutcome::Unidentifiable(guest_label(guest));
     };
+    if let (Some(HostVirtualization::Proxmox(details)), Some(config)) =
+        (&mut record.host.base.virtualization_metadata, config.as_ref())
+    {
+        details.network = Some(mapping::guest_network(
+            config,
+            bridges.get(&guest.node).map_or(&[][..], Vec::as_slice),
+        ));
+    }
     let identities =
         identities::network_identities(&reading.nics, &reading.reported, subnets, REPORTED);
     let label = guest_label(guest);
@@ -384,7 +392,7 @@ fn guest_label(guest: &GuestSummary) -> String {
 /// [`mapping::select_addresses`]. The NICs the config declares come with them, and identify a
 /// guest no address is reported for. A container's hostname is in its config; a VM's OS and
 /// hostname come from its guest agent, asked only once the agent has answered the interface read.
-async fn read_guest(client: &ProxmoxClient, guest: &GuestSummary) -> GuestReading {
+async fn read_guest(client: &ProxmoxClient, guest: &GuestSummary) -> (GuestReading, Option<GuestConfig>) {
     let path = guest.path();
     let config = client
         .get_best_effort::<GuestConfig>(&format!("{path}/config"))
@@ -451,7 +459,7 @@ async fn read_guest(client: &ProxmoxClient, guest: &GuestSummary) -> GuestReadin
     reading.addresses = mapping::select_addresses(&nics, runtime.clone());
     reading.reported = runtime;
     reading.nics = nics;
-    reading
+    (reading, config)
 }
 
 /// What a node's own API reports about it: its OS from `/status` and its addresses from
