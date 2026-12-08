@@ -3,6 +3,10 @@ use super::open_ports::{held_by_open_ports, port_claim};
 use super::recreated_containers::{ContainerGuest, recreated_container};
 use super::stale_ports::{overlaps, stored_container};
 use super::*;
+use crate::server::hosts::r#impl::{
+    attributes::{HostMatchedDeviceTypeAttributed, HostMatchedDeviceTypeValue},
+    device_type::DeviceType,
+};
 use crate::server::shared::attribution::AttributeSource;
 use crate::server::shared::storage::lock::SessionLockGuard;
 
@@ -233,6 +237,7 @@ impl HostService {
             site_id,
             hostname,
             description,
+            device_type,
             virtualization_metadata,
             virtualization_service_id,
             virtualization_interface_id,
@@ -315,7 +320,11 @@ impl HostService {
             firmware_revision: None,
             software_revision: None,
             os: None,
-            matched_device_type: None,
+            matched_device_type: device_type
+                .filter(|value| *value != DeviceType::Unidentified)
+                .map(|value| HostMatchedDeviceTypeAttributed::new(
+                    HostMatchedDeviceTypeValue(value), AttributeSource::Manual,
+                )),
             credential_assignments,
         };
         host_base.apply_name(HostName::manual(name.clone()));
