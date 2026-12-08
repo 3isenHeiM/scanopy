@@ -3,6 +3,7 @@
 	import { v4 as uuidv4 } from 'uuid';
 	import { apiClient, type components } from '#lib/api/client.ts';
 	import { unwrapData } from '#lib/api/query-helpers.ts';
+	import { queryKeys } from '#lib/api/query-client.ts';
 	import { useCan } from '#lib/features/auth/access.ts';
 	import { hostDisplayName } from '#lib/features/hosts/host-display-name.ts';
 	import { useHostSummariesQuery } from '#lib/features/hosts/queries.ts';
@@ -56,6 +57,8 @@
 	);
 	let hostSelection = $state<Record<string, string>>({});
 	let error = $state('');
+	let switchName = $state('');
+	let switchPorts = $state<number | undefined>(8);
 
 	const saveLayout = createMutation(() => ({
 		mutationFn: async ({ id, body }: { id: string; body: RackLayout }) =>
@@ -64,6 +67,28 @@
 			),
 		onSuccess: (saved, { id }) => {
 			queryClient.setQueryData(['rack-layout', id], saved);
+		}
+	}));
+	const createSwitch = createMutation(() => ({
+		mutationFn: async ({ name, count, site_id }: { name: string; count: number; site_id: string }) =>
+			unwrapData(
+				await apiClient.POST('/api/v1/hosts', {
+					body: {
+						name,
+						site_id,
+						tags: [],
+						device_type: 'Switch',
+						interfaces: Array.from({ length: count }, (_, index) => ({
+							id: uuidv4(),
+							if_name: `Port ${index + 1}`,
+							if_type: 6
+						}))
+					}
+				})
+			),
+		onSuccess: async () => {
+			await queryClient.invalidateQueries({ queryKey: queryKeys.hosts.all });
+			await queryClient.invalidateQueries({ queryKey: queryKeys.topology.all });
 		}
 	}));
 
@@ -148,6 +173,18 @@
 			error = cause instanceof Error ? cause.message : 'Could not save the rack layout.';
 		}
 	}
+
+	async function addSwitch(event: SubmitEvent) {
+		event.preventDefault();
+		if (!writable || !switchName.trim() || switchPorts === undefined) return;
+		error = '';
+		try {
+			await createSwitch.mutateAsync({ name: switchName.trim(), count: switchPorts, site_id: siteId });
+			switchName = '';
+		} catch (cause) {
+			error = cause instanceof Error ? cause.message : 'Could not add the switch.';
+		}
+	}
 </script>
 
 <section class="space-y-5 p-4 md:p-6">
@@ -158,7 +195,7 @@
 			<select
 				class="rack-input"
 				value={siteId}
-				disabled={Boolean(draft)}
+				disabled={Boolean(draft) || createSwitch.isPending}
 				onchange={(event) => {
 					siteSelection = event.currentTarget.value;
 					hostSelection = {};
@@ -185,6 +222,20 @@
 	{:else if !siteId}
 		<p class="text-sm text-secondary">No sites available.</p>
 	{:else}
+		{#if writable}
+			<form class="flex flex-wrap items-end gap-3" onsubmit={addSwitch}>
+				<label class="grid gap-1 text-sm">
+					Switch name
+					<input class="rack-input" bind:value={switchName} required maxlength="100" />
+				</label>
+				<label class="grid gap-1 text-sm">
+					Ports
+					<input class="rack-input w-24" type="number" bind:value={switchPorts} min="1" max="128" required />
+				</label>
+				<button class="rack-button" disabled={createSwitch.isPending}>Add unmanaged switch</button>
+			</form>
+		{/if}
+
 		<form class="space-y-5" onsubmit={save}>
 			{#if writable}
 				<div class="flex flex-wrap gap-2">

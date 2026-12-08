@@ -555,6 +555,7 @@ pub fn create_host_request() -> CreateHostRequest {
         site_id: ids::SITE,
         hostname: Some("web-server-01.local".to_string()),
         description: Some("Primary web server".to_string()),
+        device_type: None,
         virtualization_metadata: None,
         virtualization_service_id: None,
         virtualization_interface_id: None,

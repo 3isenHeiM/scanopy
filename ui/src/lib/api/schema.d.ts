@@ -9227,6 +9227,7 @@ export interface components {
             credential_assignments?: components["schemas"]["CredentialAssignment"][];
             /** @description Free-text notes about the host. */
             description?: string | null;
+            device_type?: components["schemas"]["DeviceType"] | null;
             /** @description Hostname as resolved or reported by the host. */
             hostname?: string | null;
             /** @description SNMP interface entries (ifTable data) - server assigns UUIDs */
