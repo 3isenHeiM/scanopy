@@ -187,6 +187,7 @@ pub fn present_in(
             oper_status: _,
             ip_address_id: _,
             ip_configured: _,
+            lag_member_indexes: _,
         } = &interface.base;
         mark(CollectedData::Interfaces, *interface_source);
         if let Some(mac) = source_of(mac_address) {

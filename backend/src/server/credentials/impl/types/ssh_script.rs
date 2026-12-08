@@ -303,6 +303,7 @@ pub fn interface_coverage() -> Vec<(&'static str, ScriptCoverage)> {
         fdb_macs => NotWritable(NEIGHBOURS),
         native_vlan_id => NotWritable("VLAN membership comes from SNMP and controller integrations"),
         vlan_ids => NotWritable("VLAN membership comes from SNMP and controller integrations"),
+        lag_member_indexes => NotWritable("link aggregation membership comes from the SNMP interface stack"),
         vlan_membership_source => NotWritable(PROVENANCE),
         interface_source => NotWritable(PROVENANCE),
     })
