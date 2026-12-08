@@ -16391,14 +16391,35 @@ export interface components {
              */
             widened_by_vlan: boolean;
         };
+        /** @description A guest's configured virtual NICs and PCI passthrough. Missing network data means the config was unreadable. */
+        ProxmoxGuestNetwork: {
+            /** @description Virtual NICs and the bridges they attach to. */
+            adapters: components["schemas"]["ProxmoxNetworkAdapter"][];
+            /** @description Passed-through PCI devices or resource mappings, keyed by their guest slot. */
+            pci_passthrough: string[];
+        };
         /**
          * @description The two kinds of guest a Proxmox VE node runs. Both are hosts with their own addresses, so
          *     both hang off the node's Proxmox VE service the same way.
          * @enum {string}
          */
         ProxmoxGuestType: "Qemu" | "Lxc";
+        /** @description A path from a guest NIC to its node's bridge and, when known, beyond it. */
+        ProxmoxNetworkAdapter: {
+            /** @description Bridge or virtual network named in Proxmox. */
+            bridge: string;
+            /** @description Guest interface name, or the Proxmox config key when the name is unknown. */
+            name: string;
+            /** @description VLAN IDs this NIC can carry as a trunk. */
+            trunks: number[];
+            /** @description Whether the node's bridge has an uplink, when the node reported that bridge. */
+            uplinked?: boolean | null;
+            /** @description Access VLAN ID configured on this NIC. */
+            vlan?: number | null;
+        };
         ProxmoxVirtualization: {
             guest_type?: components["schemas"]["ProxmoxGuestType"] | null;
+            network?: components["schemas"]["ProxmoxGuestNetwork"] | null;
             /** @description Whether the guest was running at the last scan. */
             state?: components["schemas"]["GuestState"];
             /** @description Proxmox VMID of the guest. */

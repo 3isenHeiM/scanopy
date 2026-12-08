@@ -1708,6 +1708,7 @@ mod tests {
                 vm_name: Some("gitlab".to_string()),
                 vm_id: Some("100".to_string()),
                 guest_type: Some(ProxmoxGuestType::Qemu),
+                network: None,
             }));
         let vm_ip = ip(site_id, vm.id, lan.id, Ipv4Addr::new(172, 30, 0, 10));
 

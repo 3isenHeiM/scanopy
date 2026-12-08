@@ -4,6 +4,7 @@
  */
 
 import type { HostVirtualization } from '#lib/features/hosts/types/base.ts';
+import type { components } from '#lib/api/schema';
 import { hostVirtualizations } from '#lib/shared/stores/metadata.ts';
 import {
 	hosts_virtualizationSummary_container,
@@ -13,6 +14,19 @@ import {
 	hosts_virtualizationSummary_unknownOwner,
 	hosts_virtualizationSummary_vm
 } from '#lib/paraglide/messages.js';
+
+export function proxmoxNetworkPath(adapter: components['schemas']['ProxmoxNetworkAdapter']): string {
+	return [
+		adapter.name,
+		adapter.bridge,
+		adapter.uplinked === true ? 'Physical uplink' : null,
+		adapter.uplinked === false ? 'No direct uplink' : null,
+		adapter.vlan ? `VLAN ${adapter.vlan}` : null,
+		adapter.trunks.length ? `Trunk ${adapter.trunks.join(', ')}` : null
+	]
+		.filter(Boolean)
+		.join(' → ');
+}
 
 /**
  * `ownerName` is the display name of the host doing the virtualizing, `null` until it is known.

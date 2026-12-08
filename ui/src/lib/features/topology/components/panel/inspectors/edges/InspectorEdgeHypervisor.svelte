@@ -2,6 +2,7 @@
 	import type { Edge } from '@xyflow/svelte';
 	import EntityDisplayWrapper from '#lib/shared/components/forms/selection/display/EntityDisplayWrapper.svelte';
 	import { HostDisplay } from '#lib/shared/components/forms/selection/display/HostDisplay.svelte';
+	import { proxmoxNetworkPath } from '#lib/features/hosts/host-virtualization.ts';
 	import { useTopology, selectedTopologyId } from '#lib/features/topology/context.ts';
 	import { inspectorEditState } from '../shared/inspector-scope';
 	import EdgeEnds from '../shared/EdgeEnds.svelte';
@@ -63,6 +64,8 @@
 		{:else}
 			<div class="striped-rows">
 				{#each managedVms as vmHost (vmHost.id)}
+					{@const virtualization = vmHost.virtualization_metadata}
+					{@const network = virtualization?.type === 'Proxmox' ? virtualization.details.network : null}
 					<div class="py-1.5">
 						<EntityDisplayWrapper
 							context={{
@@ -72,6 +75,16 @@
 							item={vmHost}
 							displayComponent={HostDisplay}
 						/>
+						{#if network && (network.adapters.length || network.pci_passthrough.length)}
+							<ul class="space-y-1 px-2 py-1 text-xs text-secondary" aria-label="Guest network">
+								{#each network.adapters as adapter}
+									<li>{proxmoxNetworkPath(adapter)}</li>
+								{/each}
+								{#each network.pci_passthrough as device (device)}
+									<li>PCI passthrough → {device}</li>
+								{/each}
+							</ul>
+						{/if}
 					</div>
 				{/each}
 			</div>

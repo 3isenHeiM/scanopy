@@ -1673,6 +1673,7 @@ mod tests {
                 vm_name: Some("snmp-test".to_string()),
                 vm_id: Some("107".to_string()),
                 guest_type: Some(ProxmoxGuestType::Qemu),
+                network: None,
             })),
             virtualization_interface_id: None,
             inferred: false,

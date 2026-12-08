@@ -2,7 +2,7 @@
 //!
 //! Pure: no I/O, so every rule here runs against recorded API responses in the tests below.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 
 use uuid::Uuid;
@@ -36,6 +36,50 @@ pub use crate::daemon::discovery::integration::hypervisor::guest::{
 /// The source of what Proxmox reports about a node or guest in its own words: everything but a
 /// guest's config and what its guest agent reads.
 pub const REPORTED: AttributeSource = AttributeSource::Probe(ClientProbe::Proxmox);
+
+pub fn guest_network(
+    config: &GuestConfig,
+    bridges: &[super::HypervisorBridge],
+) -> crate::server::hosts::r#impl::virtualization::ProxmoxGuestNetwork {
+    use crate::server::hosts::r#impl::virtualization::{ProxmoxGuestNetwork, ProxmoxNetworkAdapter};
+
+    let indexed = |key: &str, prefix: &str| {
+        key.strip_prefix(prefix)
+            .is_some_and(|index| !index.is_empty() && index.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let vlan = |value: &str| value.trim().parse::<u16>().ok().filter(|v| (1..=4094).contains(v));
+    let mut adapters = Vec::new();
+    let mut pci_passthrough = Vec::new();
+    for (key, value) in config {
+        let Some(value) = value.as_str() else { continue };
+        let properties: BTreeMap<_, _> = value
+            .split(',')
+            .filter_map(|part| part.split_once('='))
+            .map(|(key, value)| (key.trim(), value.trim()))
+            .collect();
+        if indexed(key, "net") {
+            let Some(&bridge) = properties.get("bridge").filter(|name| !name.is_empty()) else {
+                continue;
+            };
+            adapters.push(ProxmoxNetworkAdapter {
+                name: properties.get("name").copied().unwrap_or(key).to_owned(),
+                bridge: bridge.to_owned(),
+                uplinked: bridges.iter().find(|entry| entry.iface == bridge).map(|entry| entry.uplinked),
+                vlan: properties.get("tag").and_then(|value| vlan(value)),
+                trunks: properties.get("trunks").into_iter().flat_map(|value| value.split(';'))
+                    .filter_map(vlan).collect::<BTreeSet<_>>().into_iter().collect(),
+            });
+        } else if indexed(key, "hostpci") {
+            let first = value.split(',').next().unwrap_or_default().trim();
+            let target = properties.get("mapping").or_else(|| properties.get("host")).copied()
+                .or_else(|| (!first.contains('=')).then_some(first));
+            if let Some(target) = target.filter(|value| !value.is_empty()) {
+                pci_passthrough.push(format!("{key}: {target}"));
+            }
+        }
+    }
+    ProxmoxGuestNetwork { adapters, pci_passthrough }
+}
 
 /// A node of the cluster, as far as the API places it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -449,6 +493,7 @@ pub fn guest_host(
             vm_id: Some(guest.vmid.to_string()),
             guest_type: Some(guest.guest_type),
             state: guest.state,
+            network: None,
         }),
         name: guest.name.clone(),
         reported_by: ClientProbe::Proxmox,
@@ -459,6 +504,25 @@ pub fn guest_host(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn guest_network_reads_the_bridge_vlan_and_pci_mapping() {
+        let config = serde_json::from_value(serde_json::json!({
+            "net0": "virtio=BC:24:11:00:00:01,bridge=vmbr0,tag=10,trunks=20;30;20;4095",
+            "net1": "virtio=BC:24:11:00:00:02,bridge=vmbr1",
+            "hostpci0": "mapping=network-card,pcie=1",
+            "hostpci1": "03:00.0,pcie=1"
+        })).unwrap();
+        let result = guest_network(&config, &[super::super::HypervisorBridge {
+            iface: "vmbr0".into(), uplinked: true, addressed: true,
+        }]);
+        assert_eq!(result.adapters[0].bridge, "vmbr0");
+        assert_eq!(result.adapters[0].uplinked, Some(true));
+        assert_eq!(result.adapters[0].vlan, Some(10));
+        assert_eq!(result.adapters[0].trunks, [20, 30]);
+        assert_eq!(result.adapters[1].uplinked, None);
+        assert_eq!(result.pci_passthrough, ["hostpci0: network-card", "hostpci1: 03:00.0"]);
+    }
     use crate::daemon::discovery::integration::proxmox::types::{PveEnvelope, PveVersion};
     use crate::server::credentials::r#impl::types::CredentialIntegration;
     use crate::server::discovery::r#impl::collection::undeclared_in_submitted_host;
@@ -730,6 +794,7 @@ mod tests {
                 vm_name: Some("scanopy-wol-target".to_string()),
                 vm_id: Some("110".to_string()),
                 guest_type: Some(ProxmoxGuestType::Qemu),
+                network: None,
             }))
         );
         assert_eq!(host.base.name.value().as_str(), "scanopy-wol-target");
