@@ -1,12 +1,14 @@
 services:
+  postgres:
+    image: docker.io/library/postgres:17-alpine
   server:
-    image: infra-drawing-server:local
+    image: localhost/infra-drawing-server:local
     pull_policy: build
     build:
       context: .
       dockerfile: backend/Dockerfile
   daemon:
-    image: infra-drawing-daemon:local
+    image: localhost/infra-drawing-daemon:local
     pull_policy: build
     build:
       context: .
