@@ -277,6 +277,8 @@ impl CredentialIntegration {
             },
             // The web UI on 8006.
             Self::Proxmox => Probe,
+            // The firewall's web UI and supporting network services.
+            Self::OpnSense => Probe,
             Self::Libvirt => NotPossible {
                 reason: "libvirt is read through virsh over an SSH login, which takes the \
                          credential.",
