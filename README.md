@@ -98,6 +98,16 @@ curl -O https://raw.githubusercontent.com/scanopy/scanopy/refs/heads/main/docker
 docker compose up -d
 ```
 
+**Infra Drawing from source**
+
+From the Infra Drawing branch in the Scanopy checkout, build the server and daemon together.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.infra-drawing.yml up -d --build
+```
+
+Open **Racks** to place inventory devices or add an unmanaged switch. Assign a read-only OPNsense API credential to its firewall host to collect interfaces and connected subnets with the branch's daemon.
+
 **Proxmox**
 
 Use this [helper script](https://community-scripts.github.io/ProxmoxVE/scripts?id=scanopy) to create a Scanopy LXC.
