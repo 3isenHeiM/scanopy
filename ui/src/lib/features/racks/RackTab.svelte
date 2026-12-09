@@ -1,23 +1,32 @@
 <script lang="ts">
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import { Edit, Eye, Trash2 } from '@lucide/svelte';
 	import { v4 as uuidv4 } from 'uuid';
 	import { apiClient, type components } from '#lib/api/client.ts';
 	import { unwrapData } from '#lib/api/query-helpers.ts';
 	import { queryKeys } from '#lib/api/query-client.ts';
 	import { useCan } from '#lib/features/auth/access.ts';
-	import { hostDisplayName } from '#lib/features/hosts/host-display-name.ts';
 	import { useHostSummariesQuery } from '#lib/features/hosts/queries.ts';
-	import type { HostWithAddresses } from '#lib/features/hosts/types/base.ts';
 	import { useSitesQuery } from '#lib/features/sites/queries.ts';
-	import { navigateToEntity } from '#lib/shared/stores/modal-registry.ts';
-	import { rackProfile, rackProfiles, recommendRackProfile } from './device-library';
+	import DataControls from '#lib/shared/components/data/DataControls.svelte';
+	import CreateButton from '#lib/shared/components/data/controls/CreateButton.svelte';
+	import { listPageState } from '#lib/shared/components/data/listPage.svelte.ts';
+	import type { FieldConfig, RowAction, TableDefaults } from '#lib/shared/components/data/types.ts';
+	import Loading from '#lib/shared/components/feedback/Loading.svelte';
+	import EmptyState from '#lib/shared/components/layout/EmptyState.svelte';
+	import GenericModal from '#lib/shared/components/layout/GenericModal.svelte';
+	import LoadFailedState from '#lib/shared/components/layout/LoadFailedState.svelte';
+	import type { TabProps } from '#lib/shared/types.ts';
+	import RackEditor from './RackEditor.svelte';
 
 	type RackLayout = components['schemas']['RackLayout'];
 	type Rack = components['schemas']['Rack'];
+	type RackField = 'name' | 'units' | 'devices' | 'free_units';
 
-	let { isActive = true }: { isActive?: boolean } = $props();
+	let { isActive = false }: TabProps = $props();
 	const can = useCan();
 	const queryClient = useQueryClient();
+	const page = listPageState(() => isActive);
 	const sites = useSitesQuery({ enabled: () => isActive });
 	let siteSelection = $state('');
 	let siteChoices = $derived((sites.data ?? []).filter((site) => can('Host', 'Read', site.id)));
@@ -25,6 +34,19 @@
 		siteChoices.find((site) => site.id === siteSelection)?.id ?? siteChoices[0]?.id ?? ''
 	);
 	let writable = $derived(Boolean(siteId) && can('Host', 'Write', siteId));
+	let editor = $state<{
+		layout: RackLayout;
+		rackIndex: number;
+		siteId: string;
+		creating: boolean;
+	} | null>(null);
+	let error = $state('');
+	let editorError = $state('');
+	let showSwitchForm = $state(false);
+	let switchName = $state('');
+	let switchPorts = $state<number | undefined>(8);
+	let switchError = $state('');
+
 	const layout = createQuery(() => ({
 		queryKey: ['rack-layout', siteId] as const,
 		enabled: isActive && Boolean(siteId),
@@ -34,33 +56,15 @@
 			)
 	}));
 	const hosts = useHostSummariesQuery(() => ({
-		site_id: siteId,
-		enabled: isActive && Boolean(siteId)
+		site_id: editor?.siteId ?? siteId,
+		enabled: isActive && !!editor
 	}));
-	let byId = $derived(
-		new Map((hosts.data?.items ?? []).filter((host) => host.site_id === siteId).map((host) => [host.id, host]))
+	let siteHosts = $derived(
+		(hosts.data?.items ?? []).filter((host) => host.site_id === editor?.siteId)
 	);
-	let draft = $state<RackLayout | null>(null);
-	let editingSiteId = $state('');
-	let racks = $derived(draft?.racks ?? layout.data?.racks ?? []);
-	let placed = $derived(new Set(racks.flatMap((rack) => rack.devices.map((device) => device.host_id))));
-	let candidates = $derived(
-		[...byId.values()].filter(
-			(host) =>
-				!host.virtualization_metadata &&
-				!host.virtualization_parent_host_id &&
-				host.device_type !== 'LightsOutManagement' &&
-				!placed.has(host.id)
-		)
+	let placed = $derived(
+		new Set(editor?.layout.racks.flatMap((rack) => rack.devices.map((device) => device.host_id)))
 	);
-	let controllers = $derived(
-		[...byId.values()].filter((host) => host.device_type === 'LightsOutManagement')
-	);
-	let hostSelection = $state<Record<string, string>>({});
-	let profileSelection = $state<Record<string, string>>({});
-	let error = $state('');
-	let switchName = $state('');
-	let switchPorts = $state<number | undefined>(8);
 
 	const saveLayout = createMutation(() => ({
 		mutationFn: async ({ id, body }: { id: string; body: RackLayout }) =>
@@ -72,7 +76,15 @@
 		}
 	}));
 	const createSwitch = createMutation(() => ({
-		mutationFn: async ({ name, count, site_id }: { name: string; count: number; site_id: string }) =>
+		mutationFn: async ({
+			name,
+			count,
+			site_id
+		}: {
+			name: string;
+			count: number;
+			site_id: string;
+		}) =>
 			unwrapData(
 				await apiClient.POST('/api/v1/hosts', {
 					body: {
@@ -94,310 +106,273 @@
 		}
 	}));
 
-	function inventoryLabel(host: HostWithAddresses): string {
-		const profile = recommendRackProfile(host);
-		const virtualMac = host.ip_addresses.some(({ mac_address }) =>
-			/^(000569|000c29|001c14|005056|bc2411)/i.test(mac_address?.replace(/[:-]/g, '') ?? '')
-		);
-		const hardware = host.model ?? profile.label;
-		return [hostDisplayName(host), `${hardware} (${profile.units} U)`, virtualMac && 'Possible VM']
-			.filter(Boolean)
-			.join(' · ');
+	function freeUnits(rack: Rack) {
+		return rack.units - rack.devices.reduce((used, device) => used + device.units, 0);
 	}
 
-	function selectHost(rackId: string, hostId: string) {
-		hostSelection[rackId] = hostId;
-		const host = byId.get(hostId);
-		profileSelection[rackId] = host ? recommendRackProfile(host).id : '';
+	const fields: FieldConfig<Rack, RackField>[] = [
+		{
+			orderField: 'name',
+			label: 'Name',
+			type: 'string',
+			getValue: (rack) => rack.name,
+			groupable: false
+		},
+		{
+			orderField: 'units',
+			label: 'Height',
+			type: 'string',
+			getValue: (rack) => `${rack.units} U`,
+			groupable: false
+		},
+		{
+			orderField: 'devices',
+			label: 'Devices',
+			type: 'string',
+			getValue: (rack) => String(rack.devices.length),
+			groupable: false
+		},
+		{
+			orderField: 'free_units',
+			label: 'Free space',
+			type: 'string',
+			getValue: (rack) => `${freeUnits(rack)} U`,
+			groupable: false
+		}
+	];
+	const defaults: TableDefaults<RackField> = { sort: { field: 'name', direction: 'asc' } };
+	let table = $derived.by(() => {
+		const { limit, offset, list } = page.params();
+		const search = (list?.get('search') ?? '').toLocaleLowerCase();
+		const direction = list?.get('order_direction') === 'desc' ? -1 : 1;
+		const order = list?.get('order_by') ?? 'name';
+		const results = (layout.data?.racks ?? [])
+			.filter((rack) => rack.name.toLocaleLowerCase().includes(search))
+			.sort((a, b) => {
+				const delta =
+					order === 'units'
+						? a.units - b.units
+						: order === 'devices'
+							? a.devices.length - b.devices.length
+							: order === 'free_units'
+								? freeUnits(a) - freeUnits(b)
+								: a.name.localeCompare(b.name);
+				return delta * direction || a.id.localeCompare(b.id);
+			});
+		const start = Math.min(offset, Math.max(0, Math.floor((results.length - 1) / limit) * limit));
+		return {
+			items: results.slice(start, start + limit),
+			pagination: {
+				limit,
+				offset: start,
+				total_count: results.length,
+				has_more: start + limit < results.length
+			}
+		};
+	});
+
+	function openRack(rack?: Rack) {
+		if (!layout.data || (!rack && !writable)) return;
+		const snapshot = structuredClone(layout.data);
+		const rackIndex = rack
+			? snapshot.racks.findIndex(({ id }) => id === rack.id)
+			: snapshot.racks.length;
+		if (rackIndex < 0) return;
+		if (!rack) snapshot.racks.push({ id: uuidv4(), name: '', units: 42, devices: [] });
+		editorError = '';
+		editor = { layout: snapshot, rackIndex, siteId, creating: !rack };
 	}
 
-	function nameOf(hostId: string): string {
-		const host = byId.get(hostId);
-		return host ? hostDisplayName(host) : 'Removed host';
-	}
-
-	function suggestedController(hostId: string): string | undefined {
-		const host = byId.get(hostId);
-		if (!host) return;
-		const serial = host.serial_number?.trim().toLowerCase();
-		const name = (host.hostname ?? hostDisplayName(host)).split('.')[0].trim().toLowerCase();
-		const matches = controllers.filter((controller) => {
-			const label = (controller.hostname ?? hostDisplayName(controller)).split('.')[0].trim().toLowerCase();
-			return (
-				(serial && controller.serial_number?.trim().toLowerCase() === serial) ||
-				(name && [`${name}-ilo`, `ilo-${name}`].includes(label))
-			);
-		});
-		if (matches.length === 1) return matches[0].id;
-	}
-
-	function addRack() {
-		if (!draft) return;
-		draft.racks.push({ id: uuidv4(), name: 'Rack', units: 42, devices: [] });
-	}
-
-	function place(rack: Rack) {
-		const hostId = hostSelection[rack.id];
-		const host = candidates.find(({ id }) => id === hostId);
-		if (!host) return;
-		const profile = rackProfile(profileSelection[rack.id]) ?? recommendRackProfile(host);
-		const { units } = profile;
-		const occupied = new Set(
-			rack.devices.flatMap((device) =>
-				Array.from({ length: device.units }, (_, offset) => device.unit + offset)
-			)
-		);
-		for (let unit = 1; unit + units - 1 <= rack.units; unit++) {
-			if (Array.from({ length: units }, (_, offset) => occupied.has(unit + offset)).some(Boolean)) continue;
-			rack.devices.push({ host_id: host.id, unit, units, profile: profile.id, management_host_id: null });
-			selectHost(rack.id, '');
-			error = '';
+	async function saveRack() {
+		if (!editor || editor.siteId !== siteId || !writable || saveLayout.isPending) return;
+		const body = $state.snapshot(editor.layout);
+		const rack = body.racks[editor.rackIndex];
+		rack.name = rack.name.trim();
+		if (!rack.name) {
+			editorError = 'Enter a rack name.';
 			return;
 		}
-		error = 'There is no free space for this device.';
+		editorError = '';
+		try {
+			await saveLayout.mutateAsync({ id: siteId, body });
+			editor = null;
+		} catch (cause) {
+			editorError = cause instanceof Error ? cause.message : 'Could not save the rack.';
+			await layout.refetch();
+		}
 	}
 
-	async function save(event: SubmitEvent) {
-		event.preventDefault();
-		if (!draft || !writable) return;
-		if (siteId !== editingSiteId) {
-			error = 'The selected site changed. Cancel and reopen the rack layout.';
+	function selectSite(id: string) {
+		siteSelection = id;
+		page.onPageChange(1, page.params().limit);
+		error = '';
+	}
+
+	async function deleteRack(rack: Rack) {
+		if (
+			!layout.data ||
+			!writable ||
+			saveLayout.isPending ||
+			!confirm(`Delete rack “${rack.name}”?`)
+		)
 			return;
-		}
 		error = '';
 		try {
-			await saveLayout.mutateAsync({ id: siteId, body: $state.snapshot(draft) });
-			draft = null;
+			await saveLayout.mutateAsync({
+				id: siteId,
+				body: { ...layout.data, racks: layout.data.racks.filter(({ id }) => id !== rack.id) }
+			});
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Could not save the rack layout.';
+			error = cause instanceof Error ? cause.message : 'Could not delete the rack.';
+			await layout.refetch();
 		}
+	}
+
+	function rackActions(rack: Rack): RowAction[] {
+		const open = {
+			label: writable ? 'Edit rack' : 'View rack',
+			icon: writable ? Edit : Eye,
+			isOpen: true,
+			onClick: () => openRack(rack)
+		};
+		return writable
+			? [
+					open,
+					{
+						label: 'Delete rack',
+						icon: Trash2,
+						tone: 'danger',
+						isDelete: true,
+						onClick: () => void deleteRack(rack)
+					}
+				]
+			: [open];
 	}
 
 	async function addSwitch(event: SubmitEvent) {
 		event.preventDefault();
-		if (!writable || !switchName.trim() || switchPorts === undefined) return;
-		error = '';
+		if (!writable || !switchName.trim() || switchPorts === undefined || createSwitch.isPending)
+			return;
+		switchError = '';
 		try {
-			await createSwitch.mutateAsync({ name: switchName.trim(), count: switchPorts, site_id: siteId });
-			switchName = '';
+			await createSwitch.mutateAsync({
+				name: switchName.trim(),
+				count: switchPorts,
+				site_id: siteId
+			});
+			showSwitchForm = false;
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Could not add the switch.';
+			switchError = cause instanceof Error ? cause.message : 'Could not add the switch.';
 		}
+	}
+
+	function openSwitchForm() {
+		switchName = '';
+		switchPorts = 8;
+		switchError = '';
+		showSwitchForm = true;
 	}
 </script>
 
-<section class="space-y-5 p-4 md:p-6">
-	<header class="flex flex-wrap items-end justify-between gap-3">
-		<h1 class="text-xl font-semibold text-primary">Racks</h1>
-		<label class="grid gap-1 text-sm">
-			Site
-			<select
-				class="rack-input"
-				value={siteId}
-				disabled={Boolean(draft) || createSwitch.isPending}
-				onchange={(event) => {
-					siteSelection = event.currentTarget.value;
-					hostSelection = {};
-					profileSelection = {};
-						error = '';
-				}}
-			>
-				{#each siteChoices as site (site.id)}
-					<option value={site.id}>{site.name}</option>
-				{/each}
-			</select>
-		</label>
-	</header>
-
-	{#if error}
-		<p class="text-sm" role="alert">{error}</p>
-	{/if}
-
-	{#if sites.isPending || (siteId && (layout.isPending || hosts.isPending))}
-		<p class="text-sm text-secondary">Loading racks…</p>
-	{:else if sites.isError || layout.isError || hosts.isError}
-		<button class="rack-button" onclick={() => { void sites.refetch(); if (siteId) { void layout.refetch(); void hosts.refetch(); } }}>
-			Retry loading racks
-		</button>
-	{:else if !siteId}
-		<p class="text-sm text-secondary">No sites available.</p>
-	{:else}
+{#snippet toolbarActions()}
+	<div class="flex flex-wrap items-center gap-2">
+		<select
+			class="input-field toolbar-control"
+			aria-label="Site"
+			value={siteId}
+			onchange={(event) => selectSite(event.currentTarget.value)}
+		>
+			{#each siteChoices as site (site.id)}
+				<option value={site.id}>{site.name}</option>
+			{/each}
+		</select>
 		{#if writable}
-			<form class="flex flex-wrap items-end gap-3" onsubmit={addSwitch}>
-				<label class="grid gap-1 text-sm">
-					Switch name
-					<input class="rack-input" bind:value={switchName} required maxlength="100" />
-				</label>
-				<label class="grid gap-1 text-sm">
-					Ports
-					<input class="rack-input w-24" type="number" bind:value={switchPorts} min="1" max="128" required />
-				</label>
-				<button class="rack-button" disabled={createSwitch.isPending}>Add unmanaged switch</button>
-			</form>
+			<button class="btn-secondary toolbar-control" type="button" onclick={openSwitchForm}
+				>Add unmanaged switch</button
+			>
+			<CreateButton label="Create rack" onclick={() => openRack()} />
 		{/if}
+	</div>
+{/snippet}
 
-		<form class="space-y-5" onsubmit={save}>
-			{#if writable}
-				<div class="flex flex-wrap gap-2">
-					{#if draft}
-						<button class="rack-button" type="button" onclick={addRack}>Add rack</button>
-						<button class="rack-button" disabled={saveLayout.isPending}>Save layout</button>
-						<button class="rack-button" type="button" disabled={saveLayout.isPending} onclick={() => { draft = null; error = ''; void layout.refetch(); }}>Cancel</button>
-					{:else}
-						<button class="rack-button" type="button" onclick={() => {
-							if (layout.data) {
-								editingSiteId = siteId;
-								draft = structuredClone(layout.data);
-							}
-						}}>Edit layout</button>
-					{/if}
-				</div>
-			{/if}
-			{#if !racks.length}
-				<p class="text-sm text-secondary">No racks have been added to this site.</p>
-			{/if}
+{#if sites.isError && !sites.data}
+	<LoadFailedState onRetry={() => void sites.refetch()} />
+{:else if sites.isPending || (siteId && layout.isPending && !layout.data)}
+	<Loading />
+{:else if !siteId}
+	<EmptyState title="No sites available" subtitle="" />
+{:else if layout.isError && !layout.data}
+	<LoadFailedState onRetry={() => void layout.refetch()} />
+{:else}
+	{#if error}<p class="mb-3 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
+	<DataControls
+		title="Racks"
+		entityLabel="Racks"
+		{toolbarActions}
+		items={table.items}
+		{fields}
+		{defaults}
+		getItemId={(rack) => rack.id}
+		getActions={rackActions}
+		storageKey="scanopy-racks-table-state"
+		serverPagination={table.pagination}
+		onPageChange={page.onPageChange}
+		onQueryChange={page.onQueryChange}
+		serverQuery={{ stale: false, tags: false }}
+	/>
+{/if}
 
-			<fieldset disabled={saveLayout.isPending} class="grid items-start gap-5 lg:grid-cols-2 2xl:grid-cols-3">
-				{#each racks as rack (rack.id)}
-					<article class="rounded-lg border border-border p-3">
-						{#if draft}
-							<div class="mb-3 flex flex-wrap items-end gap-2">
-								<label class="grid gap-1 text-sm">
-									Rack name
-									<input class="rack-input" bind:value={rack.name} required maxlength="100" />
-								</label>
-								<label class="grid gap-1 text-sm">
-									Height (U)
-									<input class="rack-input w-20" type="number" bind:value={rack.units} min="1" max="60" required />
-								</label>
-								<button class="rack-button" type="button" onclick={() => { if (draft) draft.racks = draft.racks.filter(({ id }) => id !== rack.id); }}>Remove rack</button>
-							</div>
-							<div class="mb-3 flex flex-wrap items-end gap-2">
-								<label class="grid gap-1 text-sm">
-									Inventory device
-									<select class="rack-input" value={hostSelection[rack.id] ?? ''}
-										onchange={(event) => selectHost(rack.id, event.currentTarget.value)}>
-										<option value="">Choose device</option>
-										{#each candidates as host (host.id)}
-											<option value={host.id}>{inventoryLabel(host)}</option>
-										{/each}
-									</select>
-								</label>
-								{#if hostSelection[rack.id]}
-									<label class="grid gap-1 text-sm">
-										Rack library profile
-										<select class="rack-input" bind:value={profileSelection[rack.id]}>
-											{#each rackProfiles as profile (profile.id)}
-												<option value={profile.id}>{profile.label} ({profile.units} U)</option>
-											{/each}
-										</select>
-									</label>
-								{/if}
-								<button class="rack-button" type="button" disabled={!hostSelection[rack.id]} onclick={() => place(rack)}>Place</button>
-							</div>
-						{:else}
-							<h2 class="mb-3 font-semibold text-primary">{rack.name} <span class="text-sm text-secondary">{rack.units} U</span></h2>
-						{/if}
+{#if editor && editor.layout.racks[editor.rackIndex]}
+	<RackEditor
+		bind:rack={editor.layout.racks[editor.rackIndex]}
+		creating={editor.creating}
+		writable={editor.siteId === siteId && writable}
+		pending={saveLayout.isPending}
+		{siteHosts}
+		{placed}
+		hostsPending={hosts.isPending}
+		hostsFailed={hosts.isError}
+		error={editorError}
+		onSave={saveRack}
+		onClose={() => (editor = null)}
+	/>
+{/if}
 
-						<div class="rack-grid rounded-md border border-border bg-black/10 p-1" style:grid-template-rows={`repeat(${rack.units || 1}, minmax(1.6rem, auto))`}>
-							{#each Array.from({ length: rack.units || 0 }, (_, index) => rack.units - index) as unit (unit)}
-								<span class="rack-unit text-secondary" style:grid-row={rack.units - unit + 1}>{unit}</span>
-								<span class="rack-slot border-border" style:grid-row={rack.units - unit + 1}></span>
-							{/each}
-							{#each rack.devices as device (device.host_id)}
-								{@const host = byId.get(device.host_id)}
-								{@const start = rack.units - device.unit - device.units + 2}
-								{#if start > 0 && device.unit > 0 && device.units > 0}
-									<div class="rack-device flex min-w-0 items-center gap-2 rounded-sm border border-border px-2 text-sm" style:grid-row={`${start} / span ${device.units}`}>
-										<button class="truncate text-left hover:underline" type="button" disabled={!host} onclick={() => navigateToEntity('Host', device.host_id)}>{nameOf(device.host_id)}</button>
-										{#if host?.model}
-											<span class="truncate text-xs text-secondary">{host.model}</span>
-										{:else if rackProfile(device.profile)}
-											<span class="truncate text-xs text-secondary">{rackProfile(device.profile)?.label}</span>
-										{/if}
-										{#if device.management_host_id}
-											<button class="ml-auto shrink-0 text-xs hover:underline" type="button" disabled={!byId.has(device.management_host_id)} onclick={() => { if (device.management_host_id) navigateToEntity('Host', device.management_host_id); }}>Management</button>
-										{/if}
-									</div>
-								{/if}
-							{/each}
-						</div>
-
-						{#if draft}
-							{#each rack.devices as device (device.host_id)}
-								{@const suggestedId = suggestedController(device.host_id)}
-								<div class="mt-3 flex flex-wrap items-end gap-2 border-t border-border pt-3">
-									<span class="basis-full text-sm font-medium">{nameOf(device.host_id)}</span>
-									<label class="grid gap-1 text-sm">
-										Unit
-										<input class="rack-input w-20" type="number" bind:value={device.unit} min="1" max={rack.units} required />
-									</label>
-									<label class="grid gap-1 text-sm">
-										Height (U)
-										<input class="rack-input w-20" type="number" bind:value={device.units} min="1" max={rack.units} required />
-									</label>
-									<label class="grid gap-1 text-sm">
-										Rack library profile
-										<select class="rack-input" bind:value={device.profile}>
-											<option value={null}>Custom</option>
-											{#each rackProfiles as profile (profile.id)}
-												<option value={profile.id}>{profile.label} ({profile.units} U)</option>
-											{/each}
-										</select>
-									</label>
-									<label class="grid gap-1 text-sm">
-										Management controller
-										<select class="rack-input" bind:value={device.management_host_id}>
-											<option value={null}>None</option>
-											{#if device.management_host_id && !controllers.some(({ id }) => id === device.management_host_id)}
-												<option value={device.management_host_id}>{nameOf(device.management_host_id)}</option>
-											{/if}
-											{#each controllers as controller (controller.id)}
-												<option value={controller.id}>{hostDisplayName(controller)}{controller.id === suggestedId ? ' · Suggested' : ''}</option>
-											{/each}
-										</select>
-									</label>
-									<button class="rack-button" type="button" onclick={() => { rack.devices = rack.devices.filter(({ host_id }) => host_id !== device.host_id); }}>Remove device</button>
-								</div>
-							{/each}
-						{/if}
-					</article>
-				{/each}
-			</fieldset>
-		</form>
-	{/if}
-</section>
-
-<style>
-	.rack-input, .rack-button {
-		border: 1px solid var(--color-border);
-		border-radius: 0.375rem;
-		background: var(--color-bg-input);
-		padding: 0.375rem 0.5rem;
-	}
-	.rack-button:hover:enabled {
-		background: var(--color-bg-surface-hover);
-	}
-	.rack-button:disabled {
-		opacity: 0.5;
-	}
-	.rack-grid {
-		display: grid;
-		grid-template-columns: 2rem minmax(0, 1fr);
-	}
-	.rack-unit {
-		grid-column: 1;
-		align-self: center;
-		font-size: 0.75rem;
-		text-align: center;
-	}
-	.rack-slot {
-		grid-column: 2;
-		border-bottom-width: 1px;
-	}
-	.rack-device {
-		background: var(--color-bg-elevated);
-		grid-column: 2;
-		z-index: 1;
-	}
-</style>
+<GenericModal
+	title="Add unmanaged switch"
+	size="sm"
+	isOpen={showSwitchForm}
+	onClose={() => {
+		if (!createSwitch.isPending) showSwitchForm = false;
+	}}
+>
+	<form class="grid gap-4 p-6" onsubmit={addSwitch}>
+		<label class="grid gap-1 text-sm">
+			Switch name
+			<input class="input-field" bind:value={switchName} required maxlength="100" />
+		</label>
+		<label class="grid gap-1 text-sm">
+			Ethernet ports
+			<input
+				class="input-field"
+				type="number"
+				bind:value={switchPorts}
+				min="1"
+				max="128"
+				required
+			/>
+		</label>
+		{#if switchError}<p class="text-sm text-red-600 dark:text-red-400" role="alert">
+				{switchError}
+			</p>{/if}
+		<div class="flex justify-end gap-2">
+			<button
+				class="btn-secondary"
+				type="button"
+				disabled={createSwitch.isPending}
+				onclick={() => (showSwitchForm = false)}>Cancel</button
+			>
+			<button class="btn-primary" disabled={createSwitch.isPending}>Add switch</button>
+		</div>
+	</form>
+</GenericModal>
