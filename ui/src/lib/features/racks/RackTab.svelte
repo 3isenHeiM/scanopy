@@ -51,6 +51,9 @@
 				!placed.has(host.id)
 		)
 	);
+	let controllers = $derived(
+		[...byId.values()].filter((host) => host.device_type === 'LightsOutManagement')
+	);
 	let hostSelection = $state<Record<string, string>>({});
 	let error = $state('');
 
@@ -90,6 +93,21 @@
 		return host ? hostDisplayName(host) : 'Removed host';
 	}
 
+	function suggestedController(hostId: string): string | undefined {
+		const host = byId.get(hostId);
+		if (!host) return;
+		const serial = host.serial_number?.trim().toLowerCase();
+		const name = (host.hostname ?? hostDisplayName(host)).split('.')[0].trim().toLowerCase();
+		const matches = controllers.filter((controller) => {
+			const label = (controller.hostname ?? hostDisplayName(controller)).split('.')[0].trim().toLowerCase();
+			return (
+				(serial && controller.serial_number?.trim().toLowerCase() === serial) ||
+				(name && [`${name}-ilo`, `ilo-${name}`].includes(label))
+			);
+		});
+		if (matches.length === 1) return matches[0].id;
+	}
+
 	function addRack() {
 		if (!draft) return;
 		draft.racks.push({ id: uuidv4(), name: 'Rack', units: 42, devices: [] });
@@ -107,7 +125,7 @@
 		);
 		for (let unit = 1; unit + units - 1 <= rack.units; unit++) {
 			if (Array.from({ length: units }, (_, offset) => occupied.has(unit + offset)).some(Boolean)) continue;
-			rack.devices.push({ host_id: host.id, unit, units });
+			rack.devices.push({ host_id: host.id, unit, units, management_host_id: null });
 			hostSelection[rack.id] = '';
 			error = '';
 			return;
@@ -234,6 +252,9 @@
 										{#if host?.model}
 											<span class="truncate text-xs text-secondary">{host.model}</span>
 										{/if}
+										{#if device.management_host_id}
+											<button class="ml-auto shrink-0 text-xs hover:underline" type="button" disabled={!byId.has(device.management_host_id)} onclick={() => { if (device.management_host_id) navigateToEntity('Host', device.management_host_id); }}>Management</button>
+										{/if}
 									</div>
 								{/if}
 							{/each}
@@ -241,6 +262,7 @@
 
 						{#if draft}
 							{#each rack.devices as device (device.host_id)}
+								{@const suggestedId = suggestedController(device.host_id)}
 								<div class="mt-3 flex flex-wrap items-end gap-2 border-t border-border pt-3">
 									<span class="basis-full text-sm font-medium">{nameOf(device.host_id)}</span>
 									<label class="grid gap-1 text-sm">
@@ -250,6 +272,18 @@
 									<label class="grid gap-1 text-sm">
 										Height (U)
 										<input class="rack-input w-20" type="number" bind:value={device.units} min="1" max={rack.units} required />
+									</label>
+									<label class="grid gap-1 text-sm">
+										Management controller
+										<select class="rack-input" bind:value={device.management_host_id}>
+											<option value={null}>None</option>
+											{#if device.management_host_id && !controllers.some(({ id }) => id === device.management_host_id)}
+												<option value={device.management_host_id}>{nameOf(device.management_host_id)}</option>
+											{/if}
+											{#each controllers as controller (controller.id)}
+												<option value={controller.id}>{hostDisplayName(controller)}{controller.id === suggestedId ? ' · Suggested' : ''}</option>
+											{/each}
+										</select>
 									</label>
 									<button class="rack-button" type="button" onclick={() => { rack.devices = rack.devices.filter(({ host_id }) => host_id !== device.host_id); }}>Remove device</button>
 								</div>

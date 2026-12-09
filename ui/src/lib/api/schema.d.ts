@@ -16627,6 +16627,8 @@ export interface components {
         RackDevice: {
             /** Format: uuid */
             host_id: string;
+            /** Format: uuid */
+            management_host_id?: string | null;
             /** Format: int32 */
             unit: number;
             /** Format: int32 */
