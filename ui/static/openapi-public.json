@@ -25137,6 +25137,7 @@
           "UnifiController",
           "InstantOn",
           "Proxmox",
+          "OpnSense",
           "Libvirt",
           "ModbusTcp",
           "OpcUa",
@@ -26105,7 +26106,8 @@
           "Ssh",
           "WakeOnLan",
           "Proxmox",
-          "Libvirt"
+          "Libvirt",
+          "OpnSense"
         ]
       },
       "CredentialOrderField": {
@@ -26152,6 +26154,7 @@
           "Ssh",
           "WakeOnLan",
           "Proxmox",
+          "OpnSense",
           "Libvirt",
           "Unknown"
         ]
@@ -26880,6 +26883,38 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "title": "OpnSenseApiKey",
+            "description": "OPNsense API access for collecting firewall interfaces and connected subnets.",
+            "required": [
+              "api_key",
+              "api_secret",
+              "type"
+            ],
+            "properties": {
+              "api_key": {
+                "$ref": "#/components/schemas/SecretValue",
+                "description": "API key used as the HTTP Basic username."
+              },
+              "api_secret": {
+                "$ref": "#/components/schemas/SecretValue",
+                "description": "API secret used as the HTTP Basic password."
+              },
+              "port": {
+                "type": "integer",
+                "format": "int32",
+                "description": "HTTPS port of the OPNsense web interface (default 443).",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "OpnSenseApiKey"
+                ]
+              }
+            }
           }
         ],
         "description": "Universal credential type — tagged enum stored as JSONB.\nEach variant represents a different credential protocol/method."
@@ -26902,7 +26937,8 @@
           "SshScript",
           "Libvirt",
           "WakeOnLan",
-          "ProxmoxApiToken"
+          "ProxmoxApiToken",
+          "OpnSenseApiKey"
         ]
       },
       "CurrentUser": {

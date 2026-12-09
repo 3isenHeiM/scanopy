@@ -22,6 +22,7 @@ pub use resolvable::*;
 pub use super::types::container_proxy::ContainerProxyQueryCredential;
 pub use super::types::instant_on::InstantOnQueryCredential;
 pub use super::types::libvirt::LibvirtQueryCredential;
+pub use super::types::opn_sense::OpnSenseQueryCredential;
 pub use super::types::proxmox::ProxmoxQueryCredential;
 pub use super::types::ssh::{ScriptSource, SshAuth, SshLogin, SshQueryCredential};
 pub use super::types::unifi::{UnifiAuth, UnifiQueryCredential};
@@ -332,6 +333,8 @@ pub enum CredentialQueryPayload {
     WakeOnLan(WakeOnLanQueryCredential),
     /// Proxmox VE API token: the node's API reports every node and guest in its cluster.
     Proxmox(ProxmoxQueryCredential),
+    /// OPNsense API key and secret for one firewall.
+    OpnSense(OpnSenseQueryCredential),
     /// libvirt over SSH: list the host's domains with `virsh`, logged in with an SSH login.
     Libvirt(LibvirtQueryCredential),
     /// Forward-compat fallback: a credential type from a newer server that this
@@ -365,6 +368,7 @@ impl From<CredentialQueryPayloadDiscriminants> for super::types::CredentialTypeD
             CredentialQueryPayloadDiscriminants::Ssh => Self::SshScript,
             CredentialQueryPayloadDiscriminants::WakeOnLan => Self::WakeOnLan,
             CredentialQueryPayloadDiscriminants::Proxmox => Self::ProxmoxApiToken,
+            CredentialQueryPayloadDiscriminants::OpnSense => Self::OpnSenseApiKey,
             CredentialQueryPayloadDiscriminants::Libvirt => Self::Libvirt,
             // `Unknown` is the daemon-side forward-compat sentinel; the server only
             // ever builds `CredentialQueryPayload` from a known `CredentialType`, so
@@ -456,6 +460,7 @@ impl CredentialQueryPayload {
             // The packet is UDP to a broadcast address; a sleeping host has no port to find open.
             Self::WakeOnLan(_) => CredentialReach::NoPort,
             Self::Proxmox(p) => CredentialReach::OwnPorts(vec![PortType::new_tcp(p.port)]),
+            Self::OpnSense(o) => CredentialReach::OwnPorts(vec![PortType::new_tcp(o.port)]),
             Self::Libvirt(l) => l.login.reach(),
             Self::Unknown => CredentialReach::NoPort,
         }
@@ -495,6 +500,7 @@ impl CredentialQueryPayload {
             }
             Self::WakeOnLan(w) => w.secure_on_password.as_ref().is_some_and(secret),
             Self::Proxmox(p) => secret(&p.token_secret),
+            Self::OpnSense(o) => secret(&o.api_key) || secret(&o.api_secret),
             Self::Libvirt(l) => ssh_auth_reads_daemon_paths(&l.login.auth, secret),
             Self::Unknown => false,
         }
@@ -513,6 +519,7 @@ impl CredentialQueryPayload {
             Self::Ssh(_) => "SSH script",
             Self::WakeOnLan(_) => "Wake-on-LAN",
             Self::Proxmox(_) => "Proxmox VE API connection",
+            Self::OpnSense(_) => "OPNsense API connection",
             Self::Libvirt(_) => "libvirt connection",
             Self::Unknown => "unknown credential",
         }
@@ -561,6 +568,7 @@ impl TypeMetadataProvider for CredentialQueryPayloadDiscriminants {
             Self::Ssh => "SSH",
             Self::WakeOnLan => "Wake-on-LAN",
             Self::Proxmox => "Proxmox VE API",
+            Self::OpnSense => "OPNsense API",
             Self::Libvirt => "libvirt",
             // Reachable only from a warning written by a newer binary than this one.
             Self::Unknown => "unrecognised",
@@ -689,6 +697,11 @@ impl CredentialQueryPayload {
                 token_secret: p.token_secret.resolve_to_value("token_secret", label)?,
                 ..p.clone()
             })),
+            Self::OpnSense(o) => Ok(Self::OpnSense(OpnSenseQueryCredential {
+                api_key: o.api_key.resolve_to_value("api_key", label)?,
+                api_secret: o.api_secret.resolve_to_value("api_secret", label)?,
+                ..o.clone()
+            })),
             Self::Libvirt(l) => Ok(Self::Libvirt(LibvirtQueryCredential {
                 login: l.login.resolve_file_paths(label)?,
                 ..l.clone()
@@ -708,6 +721,20 @@ impl CredentialQueryPayload {
             Self::Ssh(s) => s.banner_lines(),
             Self::WakeOnLan(w) => w.banner_lines(),
             Self::Proxmox(p) => p.banner_lines(),
+            Self::OpnSense(o) => vec![
+                BannerField {
+                    label: "Port",
+                    value: BannerFieldValue::Plain(o.port.to_string()),
+                },
+                BannerField {
+                    label: "API key",
+                    value: o.api_key.banner_value(),
+                },
+                BannerField {
+                    label: "API secret",
+                    value: o.api_secret.banner_value(),
+                },
+            ],
             Self::Libvirt(l) => l.banner_lines(),
             Self::Unknown => vec![],
         }

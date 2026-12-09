@@ -16,6 +16,7 @@ use utoipa::ToSchema;
 pub mod container_proxy;
 pub mod instant_on;
 pub mod libvirt;
+pub mod opn_sense;
 pub mod paths;
 pub mod proxmox;
 pub mod snmp;
@@ -52,6 +53,7 @@ pub use snmp::{
 };
 
 pub use instant_on::InstantOnQueryCredential;
+pub use opn_sense::{OpnSenseQueryCredential, default_opn_sense_port};
 pub use proxmox::{ProxmoxQueryCredential, default_proxmox_port};
 pub use ssh::{
     ScriptSource, SshAuth, SshLogin, SshQueryCredential, default_ssh_port,
@@ -358,6 +360,17 @@ pub enum CredentialType {
         /// The token's secret (a UUID), shown once when the token is created.
         token_secret: SecretValue,
     },
+    /// OPNsense API access for collecting firewall interfaces and connected subnets.
+    #[schema(title = "OpnSenseApiKey")]
+    OpnSenseApiKey {
+        /// HTTPS port of the OPNsense web interface (default 443).
+        #[serde(default = "default_opn_sense_port")]
+        port: u16,
+        /// API key used as the HTTP Basic username.
+        api_key: SecretValue,
+        /// API secret used as the HTTP Basic password.
+        api_secret: SecretValue,
+    },
 }
 
 /// Convert a stored `SecretValue` into a daemon-bound `ResolvableSecret`,
@@ -542,6 +555,25 @@ impl CredentialType {
             // between a redacted round-trip and destroying a stored secret — a `_ => {}` lets a
             // newly added variant compile clean and silently persist the literal "********",
             // which then fails every probe with the real secret already gone.
+            (
+                Self::OpnSenseApiKey {
+                    api_key,
+                    api_secret,
+                    ..
+                },
+                Self::OpnSenseApiKey {
+                    api_key: old_key,
+                    api_secret: old_secret,
+                    ..
+                },
+            ) => {
+                if api_key.is_redacted_sentinel() {
+                    *api_key = old_key.clone();
+                }
+                if api_secret.is_redacted_sentinel() {
+                    *api_secret = old_secret.clone();
+                }
+            }
             (Self::SnmpCommunity { .. }, _)
             | (Self::SnmpV3 { .. }, _)
             | (Self::DockerProxy { .. }, _)
@@ -557,7 +589,8 @@ impl CredentialType {
             | (Self::SshScript { .. }, _)
             | (Self::Libvirt { .. }, _)
             | (Self::WakeOnLan { .. }, _)
-            | (Self::ProxmoxApiToken { .. }, _) => {}
+            | (Self::ProxmoxApiToken { .. }, _)
+            | (Self::OpnSenseApiKey { .. }, _) => {}
         }
     }
 
@@ -610,6 +643,7 @@ impl CredentialType {
             // One API endpoint per node, like a controller: a daemon running on a node, or a
             // named node. Not `Site`, for the same reason as UniFi.
             Self::ProxmoxApiToken { .. } => vec![Target::DaemonHost, Target::Hosts],
+            Self::OpnSenseApiKey { .. } => vec![Target::Hosts],
         }
     }
 
@@ -643,7 +677,8 @@ impl CredentialType {
             // One Instant On site reports a given switch, and there is one way to reach it.
             | Self::InstantOnAccount { .. }
             // One Proxmox VE API per node, with one way in.
-            | Self::ProxmoxApiToken { .. } => true,
+            | Self::ProxmoxApiToken { .. }
+            | Self::OpnSenseApiKey { .. } => true,
             Self::SnmpCommunity { .. } | Self::SnmpV3 { .. } => false,
             // Try-many like SNMP: two gNMI credentials (Arista on 6030, ArcOS on 9339) must be
             // broadcastable on one site, which `true` would forbid.
@@ -736,6 +771,15 @@ impl CredentialType {
             } => match field_id {
                 "token_id" => Some(token_id.clone()),
                 "token_secret" => inline_secret(token_secret),
+                _ => None,
+            },
+            Self::OpnSenseApiKey {
+                api_key,
+                api_secret,
+                ..
+            } => match field_id {
+                "api_key" => inline_secret(api_key),
+                "api_secret" => inline_secret(api_secret),
                 _ => None,
             },
             Self::DockerSocket { .. }
@@ -840,6 +884,13 @@ impl CredentialType {
             ],
             Self::ProxmoxApiToken { token_secret, .. } => {
                 vec![secret("token_secret", token_secret)]
+            }
+            Self::OpnSenseApiKey {
+                api_key,
+                api_secret,
+                ..
+            } => {
+                vec![secret("api_key", api_key), secret("api_secret", api_secret)]
             }
         };
         paths.into_iter().flatten().collect()
@@ -1063,6 +1114,15 @@ impl CredentialType {
                 port: *port,
                 token_id: token_id.trim().to_string(),
                 token_secret: secret_to_resolvable(token_secret),
+            }),
+            CredentialType::OpnSenseApiKey {
+                port,
+                api_key,
+                api_secret,
+            } => CredentialQueryPayload::OpnSense(OpnSenseQueryCredential {
+                port: *port,
+                api_key: secret_to_resolvable(api_key),
+                api_secret: secret_to_resolvable(api_secret),
             }),
         })
     }
@@ -1828,6 +1888,33 @@ mod tests {
         assert!(!json.contains("portal-pw"));
         assert!(json.contains(REDACTED_SECRET_SENTINEL));
         assert!(!format!("{:?}", cred.to_query_payload(None).unwrap()).contains("portal-pw"));
+    }
+
+    #[test]
+    fn opnsense_key_and_secret_both_survive_a_redacted_update() {
+        let credential = |key: &str, secret: &str| CredentialType::OpnSenseApiKey {
+            port: 8443,
+            api_key: inline(key),
+            api_secret: inline(secret),
+        };
+        let original = credential("key", "secret");
+        let redacted = serde_json::to_string(&original).unwrap();
+        assert!(!redacted.contains("\"key\""));
+        assert!(!redacted.contains("\"secret\""));
+        let mut update = serde_json::from_str::<CredentialType>(&redacted).unwrap();
+        update.merge_redacted_secrets(&original);
+        assert_eq!(update.get_inline_value("api_key").as_deref(), Some("key"));
+        assert_eq!(
+            update.get_inline_value("api_secret").as_deref(),
+            Some("secret")
+        );
+        assert_eq!(update.targets(), [Target::Hosts]);
+        let payload = update.to_query_payload(None).unwrap();
+        assert_eq!(
+            payload.reach().gate_ports(),
+            [crate::server::ports::r#impl::base::PortType::new_tcp(8443)]
+        );
+        assert!(matches!(payload, CredentialQueryPayload::OpnSense(_)));
     }
 
     /// The token secret carries the same redacted round-trip risk as every other secret.

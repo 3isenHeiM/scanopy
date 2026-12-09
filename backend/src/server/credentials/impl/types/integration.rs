@@ -10,7 +10,7 @@ use crate::server::{
     services::{
         definitions::{
             docker_daemon::Docker, gnmi::Gnmi, instant_on::InstantOn, libvirt::Libvirt,
-            podman::Podman, proxmox::Proxmox, snmp::Snmp, ssh::Ssh,
+            opn_sense::OpnSense, podman::Podman, proxmox::Proxmox, snmp::Snmp, ssh::Ssh,
             unifi_controller::UnifiController, wake_on_lan::WakeOnLan,
         },
         r#impl::{definitions::ServiceDefinition, patterns::ClientProbe},
@@ -70,6 +70,7 @@ pub enum CredentialIntegration {
     WakeOnLan,
     Proxmox,
     Libvirt,
+    OpnSense,
 }
 
 /// How much of a device's interface list an integration can see when it succeeds.
@@ -84,7 +85,7 @@ pub enum CredentialIntegration {
 /// and the only brake was a hand-written `if !host_data.interfaces.is_empty()` in two of them —
 /// which made the answer depend on dispatch order and read "richer" as "non-empty".
 ///
-/// Ordered: `NoInterfaces` < `PhysicalPortsOnly` < `FullIfTable`. The order breaks ties *per
+/// Ordered from narrowest to widest. The order breaks ties *per
 /// interface*, never for the set as a whole — see `HostData::contribute_interfaces`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum InterfaceViewScope {
@@ -92,6 +93,8 @@ pub enum InterfaceViewScope {
     NoInterfaces,
     /// Every physical port, and nothing else. A controller API reporting the ports it manages.
     PhysicalPortsOnly,
+    /// Physical and virtual interfaces from a view that can omit device interfaces.
+    PartialIfTable,
     /// The device's whole ifTable, virtual interfaces included. An SNMP walk.
     FullIfTable,
 }
@@ -111,6 +114,7 @@ impl CredentialTypeDiscriminants {
             Self::Libvirt => CredentialIntegration::Libvirt,
             Self::WakeOnLan => CredentialIntegration::WakeOnLan,
             Self::ProxmoxApiToken => CredentialIntegration::Proxmox,
+            Self::OpnSenseApiKey => CredentialIntegration::OpnSense,
         }
     }
 }
@@ -129,6 +133,7 @@ impl CredentialIntegration {
             Self::WakeOnLan => Box::new(WakeOnLan),
             Self::Proxmox => Box::new(Proxmox),
             Self::Libvirt => Box::new(Libvirt),
+            Self::OpnSense => Box::new(OpnSense),
         }
     }
 
@@ -141,7 +146,7 @@ impl CredentialIntegration {
 
     pub fn credential_category(&self) -> CredentialCategory {
         match self {
-            Self::Snmp | Self::Gnmi => CredentialCategory::NetworkMonitoring,
+            Self::Snmp | Self::Gnmi | Self::OpnSense => CredentialCategory::NetworkMonitoring,
             Self::Docker | Self::Podman => CredentialCategory::Containers,
             Self::Proxmox | Self::Libvirt => CredentialCategory::Virtualization,
             Self::UnifiController | Self::InstantOn => CredentialCategory::NetworkController,
@@ -199,6 +204,9 @@ impl CredentialIntegration {
             Self::Libvirt => {
                 "Discover the KVM virtual machines a libvirt host runs, running or stopped, matched to the hosts the scan finds by their MAC addresses."
             }
+            Self::OpnSense => {
+                "Discover the firewall's interfaces, addresses, and connected subnets."
+            }
         }
     }
 
@@ -213,6 +221,7 @@ impl CredentialIntegration {
             // An ifTable walk is the device's own account of every interface it has, and gNMI's
             // `/interfaces/interface` has the same standing.
             Self::Snmp | Self::Gnmi => InterfaceViewScope::FullIfTable,
+            Self::OpnSense => InterfaceViewScope::PartialIfTable,
             // A UniFi `port_table` is every physical port and nothing else: the same switch under
             // SNMP also reports the VLAN, loopback and CPU interfaces UniFi never mentions. The
             // Instant On portal reports switch ports and AP uplinks, not a device's whole ifTable.
@@ -268,6 +277,8 @@ impl CredentialIntegration {
             },
             // The web UI on 8006.
             Self::Proxmox => Probe,
+            // The firewall's web UI and supporting network services.
+            Self::OpnSense => Probe,
             Self::Libvirt => NotPossible {
                 reason: "libvirt is read through virsh over an SSH login, which takes the \
                          credential.",
@@ -290,6 +301,7 @@ impl CredentialIntegration {
             | Self::UnifiController
             | Self::InstantOn
             | Self::Proxmox
+            | Self::OpnSense
             // A libvirt service a person added by hand asks for the credential that reads it.
             | Self::Libvirt => true,
             Self::Ssh | Self::WakeOnLan => false,
@@ -333,6 +345,7 @@ impl CredentialIntegration {
             | Self::UnifiController
             | Self::InstantOn
             | Self::Ssh
+            | Self::OpnSense
             | Self::WakeOnLan => &[],
         }
     }
@@ -371,6 +384,7 @@ impl CredentialIntegration {
             | Self::Ssh
             | Self::WakeOnLan
             | Self::Proxmox
+            | Self::OpnSense
             | Self::Libvirt => false,
         }
     }
@@ -511,6 +525,10 @@ impl CredentialIntegration {
                 (S::GuestAgent, &[Addresses, Hostnames, OperatingSystem]),
             ],
             Self::WakeOnLan => &[],
+            Self::OpnSense => &[(
+                S::Probe(P::OpnSense),
+                &[Addresses, PortsAndServices, Interfaces, Subnets],
+            )],
         }
     }
 
@@ -547,6 +565,7 @@ impl CredentialIntegration {
             Self::WakeOnLan => "/docs/guides/integrations/wake-on-lan/",
             Self::Proxmox => "/docs/guides/integrations/proxmox/",
             Self::Libvirt => "/docs/guides/integrations/libvirt/",
+            Self::OpnSense => "/docs/guides/integrations/opnsense/",
         }
     }
 }
@@ -570,6 +589,7 @@ impl EntityMetadataProvider for CredentialIntegration {
             Self::Docker | Self::Podman => Concept::Containerization.icon(),
             Self::Proxmox => Concept::Virtualization.icon(),
             Self::Libvirt => Concept::Virtualization.icon(),
+            Self::OpnSense => Icon::Shield,
             Self::Ssh => Icon::SquareTerminal,
             Self::WakeOnLan => Icon::Power,
         }
@@ -591,6 +611,7 @@ impl TypeMetadataProvider for CredentialIntegration {
             | Self::Ssh
             | Self::WakeOnLan
             | Self::Proxmox
+            | Self::OpnSense
             | Self::Libvirt => ServiceDefinition::name(&*self.service()),
         }
     }

@@ -69,6 +69,7 @@ impl CredentialRunOutcome {
             | D::UnifiController
             | D::InstantOn
             | D::Proxmox
+            | D::OpnSense
             | D::Libvirt => Self::Collected {
                 hosts: 0,
                 hosts_with_guests_listed: Vec::new(),
