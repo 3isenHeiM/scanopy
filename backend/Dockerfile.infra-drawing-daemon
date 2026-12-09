@@ -1,0 +1,7 @@
+FROM docker.io/library/rust:1.90-bookworm AS build
+WORKDIR /app
+COPY backend/ ./
+RUN cargo build --locked --release --bin daemon
+
+FROM ghcr.io/scanopy/scanopy/daemon:latest
+COPY --from=build /app/target/release/daemon /usr/local/bin/scanopy-daemon

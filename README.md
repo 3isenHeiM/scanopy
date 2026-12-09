@@ -98,6 +98,19 @@ curl -O https://raw.githubusercontent.com/scanopy/scanopy/refs/heads/main/docker
 docker compose up -d
 ```
 
+**Infra Drawing from source**
+
+From the Infra Drawing branch in the Scanopy checkout, build the server and daemon together.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.infra-drawing.yml up -d --build
+```
+
+- **Hosts** shows discovered addresses, services, and OS evidence. Use the host editor for notes and the merge action to reconcile records for one device.
+- **Topology** offers Layer 2, Layer 3, and Workloads views. Select an aggregate link to inspect member ports and VLANs, or a Proxmox workload edge to trace the guest's configured network path. Press **E** on a live editable view to arrange nodes. Positions are saved in the current browser per view. Use **Reset layout** to restore the automatic arrangement.
+- **VLANs** lists devices in associated subnets, on native interfaces, and on tagged trunks. **Racks** uses the same inventory for device placement and iLO associations, and can add unmanaged switches with their Ethernet ports.
+- Assign a read-only OPNsense API credential to its firewall host to collect interfaces and connected subnets with the branch's daemon. Use the existing Proxmox and SNMP credential types for hypervisors and switches.
+
 **Proxmox**
 
 Use this [helper script](https://community-scripts.github.io/ProxmoxVE/scripts?id=scanopy) to create a Scanopy LXC.
