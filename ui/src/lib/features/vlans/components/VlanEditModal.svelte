@@ -10,13 +10,16 @@
 	import SelectSite from '#lib/features/sites/components/SelectSite.svelte';
 	import TagPickerInline from '#lib/features/tags/components/TagPickerInline.svelte';
 	import { useSitesQuery } from '#lib/features/sites/queries.ts';
+	import { useCan } from '#lib/features/auth/access.ts';
 	import { entities } from '#lib/shared/stores/metadata.ts';
 	import { createEmptyVlanFormData } from '../queries';
 	import type { Vlan } from '../types/base';
+	import VlanDeviceMembership from './VlanDeviceMembership.svelte';
 	import type { ModalAction } from '#lib/shared/components/layout/modalActions.ts';
 	import {
 		common_tags,
 		common_cancel,
+		common_close,
 		common_create,
 		common_description,
 		common_editName,
@@ -47,13 +50,17 @@
 	} = $props();
 
 	const sitesQuery = useSitesQuery();
+	const can = useCan();
 
 	let loading = $state(false);
 	let isEditing = $derived(vlan !== null);
+	let readOnly = $derived(!!vlan && !can('Vlan', 'Write', vlan.site_id));
 
 	let title = $derived(
 		vlan
-			? common_editName({ name: vlans_vlanTitle({ number: vlan.vlan_number, name: vlan.name }) })
+			? (readOnly
+				? vlans_vlanTitle({ number: vlan.vlan_number, name: vlan.name })
+				: common_editName({ name: vlans_vlanTitle({ number: vlan.vlan_number, name: vlan.name }) }))
 			: vlans_createVlan()
 	);
 
@@ -78,6 +85,7 @@
 	const form = createForm(() => ({
 		defaultValues: formValues(null),
 		onSubmit: async ({ value }) => {
+			if (readOnly) return;
 			loading = true;
 			try {
 				if (vlan) {
@@ -107,7 +115,9 @@
 
 	const colorHelper = entities.getColorHelper('Vlan');
 
-	let actions = $derived<ModalAction[]>([
+	let actions = $derived<ModalAction[]>(readOnly ? [
+		{ role: 'cancel', label: common_close(), onClick: onClose }
+	] : [
 		{ role: 'cancel', label: common_cancel(), onClick: onClose, disabled: loading },
 		{
 			role: 'primary',
@@ -204,6 +214,7 @@
 							id="description"
 							{field}
 							placeholder={vlans_descriptionPlaceholder()}
+								disabled={readOnly}
 						/>
 					{/snippet}
 				</form.Field>
@@ -213,11 +224,15 @@
 						<TagPickerInline
 							entityType="Vlan"
 							label={common_tags()}
+								disabled={readOnly}
 							selectedTagIds={field.state.value || []}
 							onChange={(tags) => field.handleChange(tags)}
 						/>
 					{/snippet}
 				</form.Field>
+				{#if isOpen && vlan}
+					{#key vlan.id}<VlanDeviceMembership {vlan} />{/key}
+				{/if}
 			</div>
 		</div>
 
