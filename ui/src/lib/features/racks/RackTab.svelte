@@ -10,7 +10,7 @@
 	import type { HostWithAddresses } from '#lib/features/hosts/types/base.ts';
 	import { useSitesQuery } from '#lib/features/sites/queries.ts';
 	import { navigateToEntity } from '#lib/shared/stores/modal-registry.ts';
-	import { rackProfile, rackProfiles, recommendRackProfile } from './device-library';
+	import { devicePlacement, rackProfile, rackProfiles, recommendRackProfile } from './device-library';
 
 	type RackLayout = components['schemas']['RackLayout'];
 	type Rack = components['schemas']['Rack'];
@@ -44,15 +44,17 @@
 	let editingSiteId = $state('');
 	let racks = $derived(draft?.racks ?? layout.data?.racks ?? []);
 	let placed = $derived(new Set(racks.flatMap((rack) => rack.devices.map((device) => device.host_id))));
-	let candidates = $derived(
+	let unplaced = $derived(
 		[...byId.values()].filter(
-			(host) =>
-				!host.virtualization_metadata &&
-				!host.virtualization_parent_host_id &&
-				host.device_type !== 'LightsOutManagement' &&
-				!placed.has(host.id)
+			(host) => host.device_type !== 'LightsOutManagement' && !placed.has(host.id)
 		)
 	);
+	let showVirtualHints = $state(false);
+	let virtualHints = $derived(unplaced.filter((host) => devicePlacement(host) === 'virtual-hint'));
+	let candidates = $derived([
+		...unplaced.filter((host) => devicePlacement(host) === 'physical-candidate'),
+		...(showVirtualHints ? virtualHints : [])
+	]);
 	let controllers = $derived(
 		[...byId.values()].filter((host) => host.device_type === 'LightsOutManagement')
 	);
@@ -95,14 +97,8 @@
 	}));
 
 	function inventoryLabel(host: HostWithAddresses): string {
-		const profile = recommendRackProfile(host);
-		const virtualMac = host.ip_addresses.some(({ mac_address }) =>
-			/^(000569|000c29|001c14|005056|bc2411)/i.test(mac_address?.replace(/[:-]/g, '') ?? '')
-		);
-		const hardware = host.model ?? profile.label;
-		return [hostDisplayName(host), `${hardware} (${profile.units} U)`, virtualMac && 'Possible VM']
-			.filter(Boolean)
-			.join(' · ');
+		return [hostDisplayName(host), host.model, devicePlacement(host) === 'virtual-hint' && 'Possible VM']
+			.filter(Boolean).join(' · ');
 	}
 
 	function selectHost(rackId: string, hostId: string) {
@@ -199,7 +195,8 @@
 					siteSelection = event.currentTarget.value;
 					hostSelection = {};
 					profileSelection = {};
-						error = '';
+					showVirtualHints = false;
+					error = '';
 				}}
 			>
 				{#each siteChoices as site (site.id)}
@@ -253,6 +250,13 @@
 					{/if}
 				</div>
 			{/if}
+			{#if draft && virtualHints.length}
+				<label class="flex items-center gap-2 text-sm text-secondary">
+					<input type="checkbox" bind:checked={showVirtualHints} />
+					Review {virtualHints.length} possible virtual devices
+				</label>
+			{/if}
+
 			{#if !racks.length}
 				<p class="text-sm text-secondary">No racks have been added to this site.</p>
 			{/if}

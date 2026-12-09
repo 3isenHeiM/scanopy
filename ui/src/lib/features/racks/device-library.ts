@@ -31,3 +31,11 @@ export function recommendRackProfile(host: HostWithAddresses) {
 	}
 	return rackProfile(id) ?? shelfProfile;
 }
+
+export function devicePlacement(host: HostWithAddresses): 'virtual' | 'virtual-hint' | 'physical-candidate' {
+	if (host.virtualization_metadata || host.virtualization_parent_host_id) return 'virtual';
+	const virtualMac = host.ip_addresses.some(({ mac_address }) =>
+		/^(000569|000c29|001c14|005056|bc2411)/i.test(mac_address?.replace(/[:-]/g, '') ?? '')
+	);
+	return virtualMac ? 'virtual-hint' : 'physical-candidate';
+}
