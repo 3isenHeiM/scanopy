@@ -352,6 +352,14 @@
 		}
 	};
 
+	const racksNavItem: NavItem = {
+		id: 'racks',
+		label: TAB_LABELS.racks,
+		icon: Server as IconComponent,
+		component: RackTab,
+		requires: 'Host'
+	};
+
 	/**
 	 * One section per product area that has items, in area order, items in entity order. An area
 	 * with a single item (Topology) shows that item at the top level instead of a one-row section.
@@ -362,13 +370,13 @@
 			const items = entities
 				.getItems()
 				.filter((entity) => entity.category === area.id)
-				.flatMap((entity) => entityNavItems[entity.id as EntityDiscriminants] ?? []);
+				.flatMap((entity) => {
+					const item = entityNavItems[entity.id as EntityDiscriminants];
+					return entity.id === 'Site' && item ? [item, racksNavItem] : (item ?? []);
+				});
 			if (items.length === 1) return items;
 			return items.length > 0 ? [{ id: area.id, label: productAreas.getName(area.id), items }] : [];
 		});
-
-	const topologyIndex = entitySections.findIndex((item) => item.id === entityUIConfig.Topology!.tabId);
-	const racksIndex = topologyIndex === -1 ? entitySections.length : topologyIndex + 1;
 
 	// The Setup entry's badge color. Its icon is the entry's own, below.
 	const SETUP_BADGE_COLOR = createColorHelper('Blue');
@@ -380,15 +388,7 @@
 			icon: Rocket as IconComponent,
 			component: SetupTab
 		},
-		...entitySections.slice(0, racksIndex),
-		{
-			id: 'racks',
-			label: TAB_LABELS.racks,
-			icon: Server as IconComponent,
-			component: RackTab,
-			requires: 'Host'
-		},
-		...entitySections.slice(racksIndex),
+		...entitySections,
 		{
 			id: 'issues',
 			label: TAB_LABELS['issues'],
