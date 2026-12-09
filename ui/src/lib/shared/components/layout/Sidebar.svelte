@@ -367,6 +367,9 @@
 			return items.length > 0 ? [{ id: area.id, label: productAreas.getName(area.id), items }] : [];
 		});
 
+	const topologyIndex = entitySections.findIndex((item) => item.id === entityUIConfig.Topology!.tabId);
+	const racksIndex = topologyIndex === -1 ? entitySections.length : topologyIndex + 1;
+
 	// The Setup entry's badge color. Its icon is the entry's own, below.
 	const SETUP_BADGE_COLOR = createColorHelper('Blue');
 
@@ -377,7 +380,7 @@
 			icon: Rocket as IconComponent,
 			component: SetupTab
 		},
-		...entitySections,
+		...entitySections.slice(0, racksIndex),
 		{
 			id: 'racks',
 			label: TAB_LABELS.racks,
@@ -385,6 +388,7 @@
 			component: RackTab,
 			requires: 'Host'
 		},
+		...entitySections.slice(racksIndex),
 		{
 			id: 'issues',
 			label: TAB_LABELS['issues'],
