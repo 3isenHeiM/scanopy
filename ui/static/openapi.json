@@ -51822,6 +51822,13 @@
             ],
             "format": "uuid"
           },
+          "profile": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The rack library profile an operator selected for this device."
+          },
           "unit": {
             "type": "integer",
             "format": "int32",

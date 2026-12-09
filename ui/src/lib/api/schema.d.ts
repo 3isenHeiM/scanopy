@@ -16632,6 +16632,8 @@ export interface components {
             host_id: string;
             /** Format: uuid */
             management_host_id?: string | null;
+            /** @description The rack library profile an operator selected for this device. */
+            profile?: string | null;
             /** Format: int32 */
             unit: number;
             /** Format: int32 */
