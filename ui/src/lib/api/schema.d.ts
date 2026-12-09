@@ -3472,6 +3472,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sites/{id}/rack-layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the current rack layout for a site. */
+        get: operations["get_rack_layout"];
+        /** Save a site's rack layout if its revision still matches. */
+        put: operations["put_rack_layout"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/snapshots": {
         parameters: {
             query?: never;
@@ -6842,6 +6860,19 @@ export interface components {
              * @description Not sent on a successful response. Failure messages arrive in an
              *     `ApiErrorResponse`.
              */
+            error?: string | null;
+            /** @description API and server version metadata. */
+            meta: components["schemas"]["ApiMeta"];
+            /** @description Always `true` on a successful response. */
+            success: boolean;
+        };
+        /**
+         * @description Envelope for a successful response. Failures are sent with a non-2xx status
+         *     and an `ApiErrorResponse` body instead.
+         */
+        ApiResponse_RackLayout: {
+            data?: components["schemas"]["RackLayout"] | null;
+            /** @description Reserved. Successful responses omit this field. */
             error?: string | null;
             /** @description API and server version metadata. */
             meta: components["schemas"]["ApiMeta"];
@@ -16584,6 +16615,27 @@ export interface components {
             options: components["schemas"]["ShareOptions"];
             /** @description Whether a password must be supplied before the topology is returned. */
             requires_password: boolean;
+        };
+        Rack: {
+            devices: components["schemas"]["RackDevice"][];
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int32 */
+            units: number;
+        };
+        RackDevice: {
+            /** Format: uuid */
+            host_id: string;
+            /** Format: int32 */
+            unit: number;
+            /** Format: int32 */
+            units: number;
+        };
+        RackLayout: {
+            racks: components["schemas"]["Rack"][];
+            /** Format: int64 */
+            revision: number;
         };
         /**
          * @description Where an assumed range came from: the far ends whose published addresses it was drawn around,
@@ -27889,6 +27941,92 @@ export interface operations {
             };
             /** @description Site not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    get_rack_layout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Site ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rack layout */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RackLayout"];
+                };
+            };
+            /** @description Site not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    put_rack_layout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Site ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RackLayout"];
+            };
+        };
+        responses: {
+            /** @description Rack layout saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RackLayout"];
+                };
+            };
+            /** @description Invalid rack layout */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Site not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Rack layout revision changed */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

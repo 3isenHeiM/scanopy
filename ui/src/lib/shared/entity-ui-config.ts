@@ -50,6 +50,7 @@ export const TAB_LABELS: Record<string, string> = {
 	setup: 'Setup',
 	issues: 'Issues',
 	topology: 'Topology',
+	racks: 'Racks',
 	discovery: 'Scans',
 	'discovery-scans': 'Scans',
 	'discovery-history': 'Historical',
