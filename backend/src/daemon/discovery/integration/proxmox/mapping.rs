@@ -875,12 +875,17 @@ mod tests {
         assert_eq!(record.interfaces.len(), 1);
     }
 
-    /// No address and no NIC: nothing would keep it one host across scans, so it is not sent.
+    /// An owner scopes the VMID even when a PCI-only or stopped guest has no address or NIC MAC.
     #[test]
-    fn a_guest_with_no_nic_and_no_address_is_not_recorded() {
+    fn a_guest_with_no_nic_or_address_requires_a_recorded_owner() {
         let resources: Vec<ClusterResource> = data(RESOURCES);
         let guest = &guests(&resources)[0];
         assert!(guest_host(guest, &GuestReading::default(), None, &[], Uuid::new_v4()).is_none());
+        let owner = Uuid::new_v4();
+        let record = guest_host(guest, &GuestReading::default(), Some(owner), &[], Uuid::new_v4()).unwrap();
+        assert_eq!(record.host.proxmox_guest_key(), Some((owner, guest.vmid as u32)));
+        assert!(record.interfaces.is_empty());
+        assert!(record.ip_addresses.is_empty());
     }
 
     /// The lab's LAN, which holds every address the node and its guests use.

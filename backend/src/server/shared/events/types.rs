@@ -460,6 +460,8 @@ pub enum HostMatchedBy {
     /// A container host, matched by its container under the same runtime: the same container,
     /// or the one its runtime recreated in its place.
     ContainerIdentity,
+    /// A guest reported by the same Proxmox service with the same VMID.
+    ProxmoxGuest { vmid: u32 },
 }
 
 impl UpdateReason {
@@ -508,6 +510,9 @@ impl UpdateReason {
                 }
                 HostMatchedBy::ContainerIdentity => {
                     "rediscovered, matched by its container under the same runtime".to_string()
+                }
+                HostMatchedBy::ProxmoxGuest { vmid } => {
+                    format!("rediscovered, matched by Proxmox VMID {vmid} on its hypervisor")
                 }
             },
             Self::ServiceContainerDetailsRejected => {

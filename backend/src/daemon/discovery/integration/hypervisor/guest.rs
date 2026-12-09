@@ -160,8 +160,7 @@ pub struct GuestRecord {
 /// without a guest agent). Without an address its NICs' MACs identify it, carried as bare
 /// interfaces the way a PROFINET station's is, so every scan lands on the same host and a later
 /// sweep that finds the guest's address joins it by MAC. `None` only for a guest with neither an
-/// address nor a NIC whose MAC can anchor a host: nothing would keep it one host from scan to
-/// scan.
+/// address, a NIC whose MAC can anchor a host, or a Proxmox VMID bound to a known hypervisor.
 pub fn guest_host(
     identity: GuestIdentity,
     reading: &GuestReading,
@@ -177,10 +176,6 @@ pub fn guest_host(
         ..
     } = reading;
     let nic_macs: Vec<&ConfigNic> = nics.iter().filter(|n| n.mac.is_some()).collect();
-    if addresses.is_empty() && nic_macs.is_empty() {
-        return None;
-    }
-
     let mut host = Host::new(HostBase {
         site_id,
         source: EntitySource::Discovery,
@@ -236,9 +231,7 @@ pub fn guest_host(
         vec![]
     };
 
-    // The server's own rule for a payload with no address: its MAC must be able to anchor a host.
-    // A locally administered MAC (one set by hand, like `02:…`) cannot, because the server never
-    // matches on one either, so sending it would be refused or duplicate every scan.
+    // Both daemon and server apply the same identity rules for a guest without an address.
     if !identity_permits_minting(&host, &ip_addresses, &interfaces) {
         return None;
     }

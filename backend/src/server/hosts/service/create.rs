@@ -93,7 +93,8 @@ impl HostService {
             return;
         };
         let keep = match self.service_service.get_by_id(&id).await {
-            Ok(Some(service)) => service.base.site_id == host.base.site_id,
+            Ok(Some(service)) => service.base.site_id == host.base.site_id
+                && (host.proxmox_guest_key().is_none() || service.base.service_definition.id() == "Proxmox VE"),
             Ok(None) => false,
             Err(e) => {
                 tracing::warn!(error = ?e, %id, "Could not look up a discovered hypervisor service");
@@ -597,6 +598,9 @@ impl HostService {
         let incoming_guest = matches!(conflict_behavior, ConflictBehavior::Upsert)
             .then(|| ContainerGuest::of(&host))
             .flatten();
+        let incoming_proxmox = matches!(conflict_behavior, ConflictBehavior::Upsert)
+            .then(|| host.proxmox_guest_key())
+            .flatten();
         let matching_result = self
             .find_matching_host_by_ip_addresses(
                 &host.base.site_id,
@@ -604,6 +608,7 @@ impl HostService {
                 &interfaces,
                 host.base.chassis_id.as_ref().map(|c| c.value().0.as_str()),
                 incoming_guest,
+                incoming_proxmox,
             )
             .await?;
 
