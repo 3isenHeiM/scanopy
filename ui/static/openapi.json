@@ -34187,6 +34187,17 @@
             ],
             "description": "Free-text notes about the host."
           },
+          "device_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeviceType",
+                "description": "Device type chosen by a person, such as a switch without management access."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "hostname": {
             "type": [
               "string",

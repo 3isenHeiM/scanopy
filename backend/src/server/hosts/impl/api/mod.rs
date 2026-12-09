@@ -764,6 +764,9 @@ pub struct CreateHostRequest {
     /// Free-text notes about the host.
     #[validate(length(max = 500, message = "Description must be 500 characters or less"))]
     pub description: Option<String>,
+    /// Device type chosen by a person, such as a switch without management access.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_type: Option<crate::server::hosts::r#impl::device_type::DeviceType>,
     /// How the host is virtualized, when it is a VM or container guest.
     pub virtualization_metadata: Option<HostVirtualization>,
     /// The hypervisor service this VM runs on.
