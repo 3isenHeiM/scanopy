@@ -34,7 +34,7 @@
 	import type { IconComponent } from '#lib/shared/utils/types.ts';
 	import type { components } from '#lib/api/schema';
 	import { interfaceDisplayName } from '#lib/features/hosts/interface-display-name.ts';
-	import { virtualizationSummary } from '#lib/features/hosts/host-virtualization.ts';
+	import { proxmoxNetworkPath, virtualizationSummary } from '#lib/features/hosts/host-virtualization.ts';
 	import { useServicesByIds } from '#lib/features/services/queries.ts';
 	import { useHostSummariesQuery } from '#lib/features/hosts/queries.ts';
 	import { useInterfacesQuery } from '#lib/features/interfaces/queries.ts';
@@ -207,6 +207,8 @@
 			case 'ESXi': {
 				const guestType =
 					virtualization.type === 'Proxmox' ? virtualization.details.guest_type : null;
+				const network = virtualization.type === 'Proxmox' ? virtualization.details.network : null;
+				const attachments = network?.adapters.map(proxmoxNetworkPath).join(' · ');
 				return [
 					owner(common_hypervisor()),
 					manager,
@@ -218,7 +220,9 @@
 					),
 					...(virtualization.type === 'Proxmox' || virtualization.type === 'Libvirt'
 						? [stateFact(virtualization.details.state)]
-						: [])
+						: []),
+					sourceless('Network attachments', attachments),
+					sourceless('PCI passthrough', network?.pci_passthrough.join(' · '))
 				];
 			}
 			case 'Docker':

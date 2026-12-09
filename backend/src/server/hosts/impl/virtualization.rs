@@ -256,6 +256,36 @@ pub struct ProxmoxVirtualization {
     /// Whether the guest was running at the last scan.
     #[serde(default)]
     pub state: GuestState,
+    /// Network attachments read from the guest configuration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<ProxmoxGuestNetwork>,
+}
+
+/// A guest's configured virtual NICs and PCI passthrough. Missing network data means the config was unreadable.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash, ToSchema)]
+pub struct ProxmoxGuestNetwork {
+    /// Virtual NICs and the bridges they attach to.
+    pub adapters: Vec<ProxmoxNetworkAdapter>,
+    /// Passed-through PCI devices or resource mappings, keyed by their guest slot.
+    pub pci_passthrough: Vec<String>,
+}
+
+/// A path from a guest NIC to its node's bridge and, when known, beyond it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash, ToSchema)]
+pub struct ProxmoxNetworkAdapter {
+    /// Guest interface name, or the Proxmox config key when the name is unknown.
+    pub name: String,
+    /// Bridge or virtual network named in Proxmox.
+    pub bridge: String,
+    /// Whether the node's bridge has an uplink, when the node reported that bridge.
+    pub uplinked: Option<bool>,
+    /// Configured interfaces after the bridge, one path per uplink or bond member.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uplink_paths: Vec<Vec<String>>,
+    /// Access VLAN ID configured on this NIC.
+    pub vlan: Option<u16>,
+    /// VLAN IDs this NIC can carry as a trunk.
+    pub trunks: Vec<u16>,
 }
 
 /// The two kinds of guest a Proxmox VE node runs. Both are hosts with their own addresses, so
@@ -566,6 +596,7 @@ impl HostVirtualizationDiscriminants {
                 vm_id,
                 guest_type: Some(ProxmoxGuestType::Qemu),
                 state: GuestState::Running,
+                network: None,
             }),
             Self::Libvirt => HostVirtualization::Libvirt(LibvirtVirtualization {
                 vm_name,

@@ -261,6 +261,7 @@ fn proxmox_guest(owner: Uuid, vm_id: Option<&str>, vm_name: &str) -> HostBase {
             vm_name: Some(vm_name.to_string()),
             vm_id: vm_id.map(str::to_string),
             guest_type: vm_id.map(|_| ProxmoxGuestType::Qemu),
+            network: None,
         })),
         ..Default::default()
     }

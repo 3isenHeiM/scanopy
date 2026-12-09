@@ -290,6 +290,7 @@ pub fn bridges(inventory: &Inventory) -> Vec<HypervisorBridge> {
             iface: bridge.clone(),
             uplinked: ports.iter().any(|p| !is_guest_port(p)),
             addressed: addressed.iter().any(|(iface, _)| iface == bridge),
+            uplink_paths: Vec::new(),
         })
         .collect()
 }

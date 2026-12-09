@@ -25,6 +25,8 @@ pub struct HypervisorBridge {
     /// The hypervisor holds an address on it, so a daemon on the hypervisor has an interface
     /// there.
     pub addressed: bool,
+    /// Configured paths out of the bridge, when the hypervisor reports lower interfaces.
+    pub uplink_paths: Vec<Vec<String>>,
 }
 
 /// A running guest whose every address lies outside the subnets this scan covers.

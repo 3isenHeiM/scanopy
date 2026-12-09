@@ -416,8 +416,17 @@ impl HostBase {
             {
                 self.virtualization_interface_id = incoming.virtualization_interface_id;
             }
+            let mut metadata = incoming.virtualization_metadata.clone();
+            if self.virtualization_service_id == Some(incoming_owner)
+                && let (Some(HostVirtualization::Proxmox(current)), Some(HostVirtualization::Proxmox(next))) =
+                    (&self.virtualization_metadata, &mut metadata)
+                && current.vm_id == next.vm_id
+                && next.network.is_none()
+            {
+                next.network.clone_from(&current.network);
+            }
             self.virtualization_service_id = Some(incoming_owner);
-            self.virtualization_metadata = incoming.virtualization_metadata.clone();
+            self.virtualization_metadata = metadata;
         }
         take
     }
