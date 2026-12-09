@@ -98,6 +98,7 @@ impl Storable for Interface {
                     fdb_macs,
                     native_vlan_id,
                     vlan_ids,
+                    lag_member_indexes,
                     vlan_membership_source,
                     interface_source,
                 },
@@ -126,6 +127,7 @@ impl Storable for Interface {
             "fdb_macs_source",
             "native_vlan_id",
             "vlan_ids",
+            "lag_member_indexes",
             "vlan_membership_source",
             "interface_source",
             "created_at",
@@ -158,6 +160,7 @@ impl Storable for Interface {
             fdb_source,
             SqlValue::OptionalUuid(native_vlan_id),
             SqlValue::OptionVecUuid(vlan_ids),
+            SqlValue::I32Array(lag_member_indexes.unwrap_or_default()),
             SqlValue::AttributeSource(vlan_membership_source),
             SqlValue::AttributeSource(interface_source),
             SqlValue::Timestamp(created_at),
@@ -221,6 +224,8 @@ impl Storable for Interface {
                     .ok()
                     .flatten()
                     .and_then(|v| serde_json::from_value(v).ok()),
+                lag_member_indexes: row.try_get::<Vec<i32>, _>("lag_member_indexes")
+                    .ok().filter(|indexes| !indexes.is_empty()),
                 vlan_membership_source: attributed::read_source(row, "vlan_membership_source")?,
                 interface_source: attributed::read_source(row, "interface_source")?,
             },

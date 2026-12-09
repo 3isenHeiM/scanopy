@@ -464,6 +464,10 @@ pub struct InterfaceBase {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vlan_ids: Option<Vec<Uuid>>,
 
+    /// Host-local interface indexes in this link aggregation. Absent when the stack was unreadable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lag_member_indexes: Option<Vec<i32>>,
+
     /// What read `native_vlan_id` and `vlan_ids`. One source for both, because they are read
     /// together and kept or replaced together.
     #[serde(default)]
@@ -501,6 +505,7 @@ impl Default for InterfaceBase {
             fdb_macs: None,
             native_vlan_id: None,
             vlan_ids: None,
+            lag_member_indexes: None,
             vlan_membership_source: AttributeSource::Unspecified,
             interface_source: AttributeSource::Unspecified,
         }
@@ -572,6 +577,7 @@ impl ChangeTriggersTopologyStaleness<Interface> for Interface {
             // directly rather than via this per-entity comparison. See `hosts/service/topology/mod.rs`.
             self.base.ip_address_id != other_entry.base.ip_address_id
                 || self.base.host_id != other_entry.base.host_id
+                || self.base.lag_member_indexes != other_entry.base.lag_member_indexes
         } else {
             true // New or deleted entry triggers staleness
         }
@@ -649,12 +655,20 @@ impl Interface {
     /// LLDP/CDP evidence moved off this struct in GH #701 — see
     /// `InterfaceNeighborService::replace_candidates_from_discovery`, which applies the same
     /// per-group completeness guard to the candidate rows that replaced `lldp_*`/`cdp_*` here.
-    /// This method now only covers the two groups that stayed on `interfaces`: FDB and VLAN
-    /// membership. A walk cut short by a timeout returns exactly what a device with nothing to
+    /// Keeps FDB, VLAN membership, and link aggregation data on the interface. A walk cut short
+    /// by a timeout returns exactly what a device with nothing to
     /// report returns: nothing. Overwriting on that is destructive rather than merely stale, so a
     /// group the daemon did *not* finish reading keeps its stored value; a group it *did* read in
     /// full is authoritative in both directions, including clearing a value that is genuinely gone.
     pub fn preserve_uncollected_data(&mut self, existing: &Self, collected: InterfaceDataComplete) {
+        if self.base.lag_member_indexes.is_none()
+            && self.base.if_type.is_none_or(|kind| kind == if_type::IEEE8023AD_LAG)
+        {
+            self.base.lag_member_indexes.clone_from(&existing.base.lag_member_indexes);
+        }
+        if self.base.lag_member_indexes.as_ref().is_some_and(Vec::is_empty) {
+            self.base.lag_member_indexes = None;
+        }
         if !collected.fdb {
             self.base.fdb_macs = existing.base.fdb_macs.clone();
         }

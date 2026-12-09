@@ -195,6 +195,9 @@
 			/>
 		</InfoRow>
 	{/if}
+	{#if iface.lag_member_indexes?.length}
+		<InfoRow label="Aggregate member indexes">{iface.lag_member_indexes.join(', ')}</InfoRow>
+	{/if}
 
 	{#if learnedField && learnedMacs.length > 0}
 		<InfoRow label={entityFieldLabel('Interface', learnedField)}>

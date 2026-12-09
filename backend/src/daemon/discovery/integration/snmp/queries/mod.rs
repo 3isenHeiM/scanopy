@@ -30,6 +30,7 @@ mod arp;
 mod bridge;
 mod cdp;
 mod entity;
+mod lag;
 mod lldp;
 mod system;
 mod tplink;
@@ -41,6 +42,7 @@ pub use bridge::{
 };
 pub use cdp::query_cdp_neighbors;
 pub use entity::query_entity_physical;
+pub(super) use lag::query_link_aggregations;
 pub use lldp::{
     CLASSIC_LLDP_MIB, LldpMibProfile, V2_LLDP_MIB, query_lldp_local, query_lldp_local_ports,
     query_lldp_neighbors, query_lldp_neighbors_for,

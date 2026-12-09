@@ -759,6 +759,7 @@ mod tests {
         ];
         let mut interfaces = vec![Interface::new(InterfaceBase {
             interface_source: manual,
+            lag_member_indexes: None,
             vlan_membership_source: manual,
             fdb_macs: Some(FdbMacs::new(
                 FdbMacsValue(vec!["00:1a:2b:00:10:00".to_string()]),

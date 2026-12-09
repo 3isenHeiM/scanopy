@@ -13545,6 +13545,8 @@ export interface components {
              *     behavior.
              */
             ip_configured?: boolean;
+            /** @description Host-local interface indexes in this link aggregation. Absent when the stack was unreadable. */
+            lag_member_indexes?: number[] | null;
             /**
              * Format: uuid
              * @description Native/untagged VLAN entity ID on this port (resolved from Q-BRIDGE dot1qPvid)

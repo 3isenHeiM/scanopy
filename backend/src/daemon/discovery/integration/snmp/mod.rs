@@ -862,7 +862,21 @@ impl DiscoveryIntegration for SnmpIntegration {
             .await;
         let vlan_membership_complete = port_vlan_membership.complete;
         let vlan_membership_reason = port_vlan_membership.reason;
-        let port_vlan_membership = port_vlan_membership.records;
+        let mut port_vlan_membership = port_vlan_membership.records;
+        let link_aggregations = if if_table.set_complete && if_table.attributes_complete {
+            let groups = queries::query_link_aggregations(&mut session, ip, &snmp_if_entries).await;
+            if let Some(groups) = &groups {
+                if vlan_membership_complete {
+                    groups.infer_vlans(&mut port_vlan_membership);
+                }
+                if lldp_complete {
+                    groups.infer_neighbors(&mut lldp_neighbors);
+                }
+            }
+            groups
+        } else {
+            None
+        };
         tracing::info!(
             ip = %ip,
             count = port_vlan_membership.len(),
@@ -982,7 +996,7 @@ impl DiscoveryIntegration for SnmpIntegration {
             snmp_if_entries
                 .iter()
                 .map(|entry| {
-                    convert_snmp_if_entry(
+                    let mut iface = convert_snmp_if_entry(
                         entry,
                         site_id,
                         &lldp_neighbors,
@@ -991,7 +1005,13 @@ impl DiscoveryIntegration for SnmpIntegration {
                         &port_vlan_membership,
                         &vlan_number_to_uuid,
                         &ip_configured_if_indexes,
-                    )
+                    );
+                    if entry.if_type == Some(crate::server::interfaces::r#impl::base::if_type::IEEE8023AD_LAG)
+                    {
+                        iface.base.lag_member_indexes = link_aggregations.as_ref()
+                            .map(|groups| groups.member_indexes(entry.if_index));
+                    }
+                    iface
                 })
                 .collect(),
             // Whether this is a complete, authoritative ifTable. The server only prunes

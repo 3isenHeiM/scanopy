@@ -53,6 +53,21 @@
 	// Derive Interface and Host data
 	let sourceInterface = $derived(topology?.interfaces.find((e) => e.id === sourceEntityId));
 	let targetInterface = $derived(topology?.interfaces.find((e) => e.id === targetEntityId));
+	function aggregateDetails(port: typeof sourceInterface) {
+		if (!port?.lag_member_indexes?.length || !topology) return null;
+		const byIndex = new Map(
+			topology.interfaces.filter((iface) => iface.host_id === port.host_id)
+				.map((iface) => [iface.if_index, iface.display_name ?? iface.if_name])
+		);
+		const tagged = new Set(port.vlan_ids ?? []);
+		return {
+			name: port.display_name ?? port.if_name ?? 'Aggregate',
+			members: port.lag_member_indexes.map((index) => byIndex.get(index) ?? `#${index}`),
+			native: topology.vlans.find((vlan) => vlan.id === port.native_vlan_id),
+			vlans: topology.vlans.filter((vlan) => tagged.has(vlan.id)).map((vlan) => vlan.vlan_number)
+		};
+	}
+	let aggregation = $derived([aggregateDetails(sourceInterface), aggregateDetails(targetInterface)]);
 	// Each end's reported speed, formatted. Shown as one when the ends agree or only one reports.
 	let sourceSpeed = $derived(
 		sourceInterface?.speed_bps ? formatBitsPerSecond(sourceInterface.speed_bps) : null
@@ -94,7 +109,7 @@
 
 	let edgeType = $derived((edge?.data as TopologyEdge | undefined)?.edge_type ?? 'PhysicalLink');
 	let hasLinkFacts = $derived(
-		!!protocol || !!evidenceRow?.neighbor_seen_at || !!sourceSpeed || !!targetSpeed
+		!!protocol || !!evidenceRow?.neighbor_seen_at || !!sourceSpeed || !!targetSpeed || aggregation.some(Boolean)
 	);
 </script>
 
@@ -133,6 +148,15 @@
 					</InfoRow>
 				{/if}
 			</FieldRows>
+			{#each aggregation as end}
+				{#if end}
+					<InfoRow label={end.name}>
+						<div>Members {end.members.join(', ')}</div>
+						{#if end.native}<div>Native VLAN {end.native.vlan_number}</div>{/if}
+						{#if end.vlans.length}<div>Tagged VLANs {end.vlans.join(', ')}</div>{/if}
+					</InfoRow>
+				{/if}
+			{/each}
 		</InspectorSection>
 	{/if}
 

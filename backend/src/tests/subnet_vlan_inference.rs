@@ -186,6 +186,7 @@ impl Lab {
                             .filter_map(|number| self.vlans.get(number).copied())
                             .collect()
                     }),
+                    lag_member_indexes: None,
                     vlan_membership_source: SNMP,
                     fdb_macs: (!learned.is_empty())
                         .then(|| FdbMacs::new(FdbMacsValue(learned), SNMP)),

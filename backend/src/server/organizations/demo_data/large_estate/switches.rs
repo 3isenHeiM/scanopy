@@ -711,6 +711,7 @@ pub(super) fn port_interface(
             ip_configured: false,
             fdb_macs: None,
             interface_source: SNMP,
+            lag_member_indexes: None,
             vlan_membership_source: SNMP,
             native_vlan_id: None,
             vlan_ids: None,
