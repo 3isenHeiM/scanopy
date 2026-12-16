@@ -4,7 +4,13 @@
 	import type { HostWithAddresses } from '#lib/features/hosts/types/base.ts';
 	import GenericModal from '#lib/shared/components/layout/GenericModal.svelte';
 	import { navigateToEntity } from '#lib/shared/stores/modal-registry.ts';
-	import { rackProfile, rackProfileGroups, recommendRackProfile } from './device-library';
+	import {
+		devicePlacement,
+		rackProfile,
+		rackProfileGroups,
+		recommendRackProfile
+	} from './device-library';
+	import { canPlaceRackDevice } from './rack-placement';
 	import RackDiagram from './RackDiagram.svelte';
 	import RackFaceplate from './RackFaceplate.svelte';
 
@@ -38,16 +44,16 @@
 	let hostSelection = $state('');
 	let profileSelection = $state('');
 	let placementError = $state('');
+	let showVirtualHints = $state(false);
 	let hostsById = $derived(new Map(siteHosts.map((host) => [host.id, host])));
-	let candidates = $derived(
-		siteHosts.filter(
-			(host) =>
-				!host.virtualization_metadata &&
-				!host.virtualization_parent_host_id &&
-				host.device_type !== 'LightsOutManagement' &&
-				!placed.has(host.id)
-		)
+	let unplaced = $derived(
+		siteHosts.filter((host) => host.device_type !== 'LightsOutManagement' && !placed.has(host.id))
 	);
+	let virtualHints = $derived(unplaced.filter((host) => devicePlacement(host) === 'virtual-hint'));
+	let candidates = $derived([
+		...unplaced.filter((host) => devicePlacement(host) === 'physical-candidate'),
+		...(showVirtualHints ? virtualHints : [])
+	]);
 	let controllers = $derived(
 		siteHosts.filter((host) => host.device_type === 'LightsOutManagement')
 	);
@@ -59,10 +65,11 @@
 	}
 
 	function inventoryLabel(host: HostWithAddresses) {
-		const virtualMac = host.ip_addresses.some(({ mac_address }) =>
-			/^(000569|000c29|001c14|005056|bc2411)/i.test(mac_address?.replace(/[:-]/g, '') ?? '')
-		);
-		return [hostDisplayName(host), host.model, virtualMac && 'Possible VM']
+		return [
+			hostDisplayName(host),
+			host.model,
+			devicePlacement(host) === 'virtual-hint' && 'Possible VM'
+		]
 			.filter(Boolean)
 			.join(' · ');
 	}
@@ -94,12 +101,10 @@
 
 	function placeDevice() {
 		const host = candidates.find(({ id }) => id === hostSelection);
-		if (!host || !writable) return;
+		if (!host || !writable || pending) return;
 		const profile = selectedProfile ?? recommendRackProfile(host);
 		for (let unit = 1; unit + profile.units - 1 <= rack.units; unit++) {
-			const end = unit + profile.units;
-			if (rack.devices.some((device) => unit < device.unit + device.units && device.unit < end))
-				continue;
+			if (!canPlaceRackDevice(rack, unit, profile.units)) continue;
 			rack.devices.push({
 				host_id: host.id,
 				unit,
@@ -111,6 +116,15 @@
 			return;
 		}
 		placementError = 'There is no free space for this device.';
+	}
+
+	function moveDevice(id: string, unit: number) {
+		if (!writable || pending) return;
+		const device = rack.devices.find(({ host_id }) => host_id === id);
+		if (device && canPlaceRackDevice(rack, unit, device.units, id)) {
+			device.unit = unit;
+			placementError = '';
+		}
 	}
 
 	function selectDevice(id: string) {
@@ -138,7 +152,7 @@
 			if (writable && !pending) onSave();
 		}}
 	>
-		{#if error}<p class="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
+		{#if error}<p class="text-sm text-danger" role="alert">{error}</p>{/if}
 		<fieldset disabled={pending || !writable} class="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
 			<label class="grid gap-1 text-sm">
 				Rack name
@@ -158,15 +172,45 @@
 		</fieldset>
 
 		<div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
-			<div class="max-h-[55vh] overflow-auto rounded-lg">
-				<RackDiagram {rack} {nameOf} onSelect={selectDevice} />
+			<div class="min-w-0 space-y-2">
+				{#if writable && !pending && rack.devices.length}
+					<p class="text-xs text-secondary">Drag a device to move it, or edit its Unit field.</p>
+				{/if}
+				<div class="max-h-[55vh] overflow-auto rounded-lg" data-rack-scroll>
+					<RackDiagram
+						{rack}
+						{nameOf}
+						editable={writable && !pending}
+						onSelect={selectDevice}
+						onMove={moveDevice}
+					/>
+				</div>
 			</div>
 			<div class="min-w-0 space-y-4">
 				{#if writable}
-					<fieldset disabled={pending} class="border-border space-y-3 rounded-lg border p-3">
+					<fieldset
+						disabled={pending}
+						class="border-border space-y-3 rounded-lg border bg-(--color-bg-surface) p-3"
+					>
 						<legend class="px-1 text-sm font-medium">Place a device</legend>
 						{#if hostsFailed}
 							<p class="text-sm text-secondary">Could not load site inventory.</p>
+						{/if}
+						{#if virtualHints.length}
+							<label class="flex items-center gap-2 text-sm text-secondary">
+								<input
+									class="checkbox-card"
+									type="checkbox"
+									checked={showVirtualHints}
+									onchange={(event) => {
+										showVirtualHints = event.currentTarget.checked;
+										if (!showVirtualHints && virtualHints.some(({ id }) => id === hostSelection)) {
+											selectHost('');
+										}
+									}}
+								/>
+								Review {virtualHints.length} possible virtual devices
+							</label>
 						{/if}
 						<label class="grid gap-1 text-sm">
 							Inventory device
@@ -200,8 +244,7 @@
 											{#each group.profiles as profile (profile.id)}
 												<button
 													type="button"
-													class="profile-card rounded-md border p-1.5 text-left hover:bg-black/5 dark:hover:bg-white/5"
-													class:active={profileSelection === profile.id}
+													class="border-border rounded-md border p-1.5 text-left hover:bg-(--color-bg-surface-hover) aria-pressed:border-blue-500 aria-pressed:ring-1 aria-pressed:ring-blue-500"
 													aria-pressed={profileSelection === profile.id}
 													onclick={() => {
 														profileSelection = profile.id;
@@ -220,7 +263,7 @@
 								{/each}
 							</div>
 						</details>
-						{#if placementError}<p class="text-sm text-red-600 dark:text-red-400" role="alert">
+						{#if placementError}<p class="text-sm text-danger" role="alert">
 								{placementError}
 							</p>{/if}
 						<button
@@ -239,7 +282,7 @@
 						{@const profileId = rackProfile(device.profile)?.id ?? device.profile ?? ''}
 						<details
 							id={`rack-device-${device.host_id}`}
-							class="border-border rounded-lg border p-3"
+							class="border-border rounded-lg border bg-(--color-bg-surface) p-3"
 						>
 							<summary class="cursor-pointer text-sm">
 								{nameOf(device.host_id)}
@@ -351,13 +394,3 @@
 		</div>
 	</form>
 </GenericModal>
-
-<style>
-	.profile-card {
-		border-color: var(--color-border);
-	}
-	.profile-card.active {
-		border-color: #3b82f6;
-		box-shadow: inset 0 0 0 1px #3b82f6;
-	}
-</style>
