@@ -1,7 +1,7 @@
 # ============================================
 # Stage 1: Prepare Rust dependencies
 # ============================================
-FROM lukemathwalker/cargo-chef:latest-rust-1.90 AS chef
+FROM docker.io/lukemathwalker/cargo-chef:latest-rust-1.90 AS chef
 WORKDIR /app
 
 FROM chef AS planner
@@ -41,7 +41,7 @@ RUN /app/target/release/generate-fixtures --output-dir /fixtures --verify-logos
 # ============================================
 # Stage 3: Build UI (SvelteKit static site)
 # ============================================
-FROM node:24-slim AS ui-builder
+FROM docker.io/library/node:24-slim AS ui-builder
 
 WORKDIR /app/ui
 
@@ -80,7 +80,7 @@ RUN ls -la /app/ui/build && \
 # ============================================
 # Stage 4: Final runtime image
 # ============================================
-FROM debian:bookworm-slim AS runtime
+FROM docker.io/library/debian:bookworm-slim AS runtime
 
 # Required by Kamal for container management 
 LABEL service="scanopy"

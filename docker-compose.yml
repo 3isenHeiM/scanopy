@@ -18,8 +18,8 @@ services:
       retries: 15
     volumes:
       - daemon-config:/root/.config/scanopy/daemon
-      # Mounted for the Docker integration. Comment out the line below if you don't use it
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Use /dev/null as the source on a host without a Docker socket.
+      - ${SCANOPY_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock:ro
 
   postgres:
     image: postgres:17-alpine
@@ -46,7 +46,7 @@ services:
   server:
     image: ghcr.io/scanopy/scanopy/server:latest
     ports:
-      - "60072:60072"
+      - "${SCANOPY_SERVER_PORT_MAPPING:-60072:60072}"
     # Pass a .env alongside this file straight through to the server. Compose otherwise
     # reads .env only to interpolate ${...} here, so settings that have no line below --
     # every SCANOPY_SMTP_* variable among them -- would never reach the container.

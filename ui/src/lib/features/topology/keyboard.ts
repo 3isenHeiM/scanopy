@@ -11,6 +11,7 @@ export interface KeyboardShortcutHandlers {
 	getShortcutsHelpOpen: () => boolean;
 	setShortcutsHelpOpen: (open: boolean) => void;
 	selectionStores: SelectionStores;
+	toggleLayoutEditing?: () => void;
 	/** Guard — return false to skip all shortcuts (e.g. tab not active) */
 	isEnabled?: () => boolean;
 }
@@ -51,6 +52,10 @@ export function createTopologyKeydownHandler(handlers: KeyboardShortcutHandlers)
 		const viewer = handlers.getBaseViewer();
 
 		switch (event.key) {
+			case 'e':
+			case 'E':
+				handlers.toggleLayoutEditing?.();
+				break;
 			case 'f':
 			case 'F':
 				viewer?.triggerFitView();

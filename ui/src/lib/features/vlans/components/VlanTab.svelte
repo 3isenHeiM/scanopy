@@ -23,7 +23,7 @@
 	import { useFieldValuesQuery } from '#lib/shared/api/field-values.ts';
 	import VlanEditModal from './VlanEditModal.svelte';
 	import CreateButton from '#lib/shared/components/data/controls/CreateButton.svelte';
-	import { Edit, Trash2 } from '@lucide/svelte';
+	import { Edit, Eye, Trash2 } from '@lucide/svelte';
 	import type { RowAction } from '#lib/shared/components/data/types.ts';
 	import type { TabProps } from '#lib/shared/types.ts';
 	import { modalState, resolveModalDeepLink } from '#lib/shared/stores/modal-registry.ts';
@@ -39,6 +39,7 @@
 		common_confirmDeleteName,
 		common_delete,
 		common_edit,
+		common_view,
 		common_noEntityYet,
 		common_vlans,
 		daemons_installPromptVlans,
@@ -117,7 +118,9 @@
 
 	/** Row actions. */
 	function vlanActions(vlan: Vlan): RowAction[] {
-		if (!can('Vlan', 'Write')) return [];
+		if (!can('Vlan', 'Write', vlan.site_id)) {
+			return [{ label: common_view(), icon: Eye, isOpen: true, onClick: () => handleEditVlan(vlan) }];
+		}
 		return [
 			{
 				label: common_edit(),
