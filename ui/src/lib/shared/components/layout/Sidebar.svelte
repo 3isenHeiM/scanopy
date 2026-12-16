@@ -17,7 +17,16 @@
 	import type { EntityDiscriminants } from '#lib/api/entities.ts';
 	import { triggerUpgrade } from '#lib/features/billing/trigger-upgrade.ts';
 	import type { IconComponent } from '#lib/shared/utils/types.ts';
-	import { Bell, Menu, ChevronDown, History, Settings, Rocket, Search, Server } from '@lucide/svelte';
+	import {
+		Bell,
+		Menu,
+		ChevronDown,
+		History,
+		Settings,
+		Rocket,
+		Search,
+		Server
+	} from '@lucide/svelte';
 	import KbdKey from '#lib/shared/components/feedback/KbdKey.svelte';
 	import PaidCrown from '#lib/shared/components/PaidCrown.svelte';
 	import NavBadge from '#lib/shared/components/layout/NavBadge.svelte';
@@ -370,13 +379,15 @@
 			const items = entities
 				.getItems()
 				.filter((entity) => entity.category === area.id)
-				.flatMap((entity) => {
-					const item = entityNavItems[entity.id as EntityDiscriminants];
-					return entity.id === 'Site' && item ? [item, racksNavItem] : (item ?? []);
-				});
+				.flatMap((entity) => entityNavItems[entity.id as EntityDiscriminants] ?? []);
 			if (items.length === 1) return items;
 			return items.length > 0 ? [{ id: area.id, label: productAreas.getName(area.id), items }] : [];
 		});
+
+	const topologyIndex = entitySections.findIndex(
+		(item) => item.id === entityUIConfig.Topology!.tabId
+	);
+	const racksIndex = topologyIndex === -1 ? entitySections.length : topologyIndex + 1;
 
 	// The Setup entry's badge color. Its icon is the entry's own, below.
 	const SETUP_BADGE_COLOR = createColorHelper('Blue');
@@ -388,7 +399,9 @@
 			icon: Rocket as IconComponent,
 			component: SetupTab
 		},
-		...entitySections,
+		...entitySections.slice(0, racksIndex),
+		racksNavItem,
+		...entitySections.slice(racksIndex),
 		{
 			id: 'issues',
 			label: TAB_LABELS['issues'],
